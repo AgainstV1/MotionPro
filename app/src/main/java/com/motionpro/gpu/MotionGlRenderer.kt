@@ -18,16 +18,15 @@ import kotlin.math.max
 import kotlin.math.sin
 
 /**
- * Live OpenGL ES 2.0 renderer for MotionPro's Composition Monitor.
- * Renders 3D transitions, 2D transitions, keyframe presets, and color looks with
- * real-time Motion FX passes (`whipBlur`, `zoomBlur`, `rgbSplit`, `glitch`, `flashBloom`).
+ * Live OpenGL ES 2.0 renderer matching MotionPro's calm `#1B1B22` viewer surround.
+ * Applies direct preview transform offsets (`posX`, `posY`, `scale`, `rotation`, `opacity`)
+ * consistently so dragging handles in the preview window updates content immediately in every mode.
  */
 class MotionGlRenderer : GLSurfaceView.Renderer {
 
     @Volatile var comp: Composition? = null
     @Volatile var playheadSec: Double = 0.0
     @Volatile var swapAB: Boolean = false
-    @Volatile var resolutionScale: Float = 1.0f
     @Volatile var customClipA: Bitmap? = null
     @Volatile var customClipB: Bitmap? = null
 
@@ -62,7 +61,7 @@ class MotionGlRenderer : GLSurfaceView.Renderer {
     override fun onDrawFrame(gl: GL10?) {
         val prog = program ?: return
         GLES20.glViewport(0, 0, viewportW, viewportH)
-        GLES20.glClearColor(0.055f, 0.055f, 0.075f, 1f)
+        GLES20.glClearColor(0.105f, 0.105f, 0.133f, 1f) // #1B1B22 matte surround
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT or GLES20.GL_DEPTH_BUFFER_BIT)
 
         val c = comp ?: return
@@ -78,12 +77,19 @@ class MotionGlRenderer : GLSurfaceView.Renderer {
         val easedP = CompEngine.evalCubicBezier(rawP, c.globalCurve).toFloat()
         val aspect = viewportW.toFloat() / max(1, viewportH).toFloat()
 
+        val layerTx = (CompEngine.evalProp(c, PropId.POS_X, tSec) / 100.0).toFloat()
+        val layerTy = (CompEngine.evalProp(c, PropId.POS_Y, tSec) / 100.0).toFloat()
+        val layerScale = (CompEngine.evalProp(c, PropId.SCALE, tSec) / 100.0).toFloat().coerceAtLeast(0.05f)
+        val layerRot = CompEngine.evalProp(c, PropId.ROTATION, tSec).toFloat()
+        val layerOpacity = (CompEngine.evalProp(c, PropId.OPACITY, tSec) / 100.0).toFloat().coerceIn(0f, 1f)
+
         val baseUniforms = GpuMath.RenderUniforms(
             brightness = (CompEngine.evalProp(c, PropId.BRIGHTNESS, tSec) / 100.0).toFloat().coerceIn(0f, 4f),
             contrast = (CompEngine.evalProp(c, PropId.CONTRAST, tSec) / 100.0).toFloat().coerceIn(0f, 4f),
             saturation = (CompEngine.evalProp(c, PropId.SATURATION, tSec) / 100.0).toFloat().coerceIn(0f, 4f),
             temperature = (CompEngine.evalProp(c, PropId.TEMPERATURE, tSec) / 100.0).toFloat().coerceIn(-1.5f, 1.5f),
             vignette = (CompEngine.evalProp(c, PropId.VIGNETTE, tSec) / 100.0).toFloat().coerceIn(0f, 1f),
+            opacity = layerOpacity,
             whipBlur = CompEngine.evalFxUniform(c, PropId.WHIP_BLUR, tSec).toFloat(),
             zoomBlur = CompEngine.evalFxUniform(c, PropId.ZOOM_BLUR, tSec).toFloat(),
             rgbSplit = CompEngine.evalFxUniform(c, PropId.RGB_SPLIT, tSec).toFloat(),
@@ -94,10 +100,10 @@ class MotionGlRenderer : GLSurfaceView.Renderer {
 
         prog.use()
         when (c.target) {
-            ExportTarget.EDITPRO_EFFECT_3D -> draw3DTransition(prog, c, aspect, rawP, easedP, baseUniforms)
-            ExportTarget.EDITPRO_TRANSITION_2D -> draw2DTransition(prog, c, aspect, easedP, baseUniforms)
-            ExportTarget.EDITPRO_PRESET -> drawPreset(prog, c, aspect, tSec, baseUniforms)
-            ExportTarget.EDITPRO_LOOK -> drawPlaneClip(prog, aspect, texA, baseUniforms)
+            ExportTarget.EDITPRO_EFFECT_3D -> draw3DTransition(prog, c, aspect, rawP, easedP, baseUniforms, layerTx, layerTy, layerRot, layerScale)
+            ExportTarget.EDITPRO_TRANSITION_2D -> draw2DTransition(prog, c, aspect, easedP, baseUniforms, layerTx, layerTy, layerRot, layerScale)
+            ExportTarget.EDITPRO_PRESET -> drawPlaneClip(prog, aspect, texA, baseUniforms, layerTx, layerTy, layerRot, layerScale)
+            ExportTarget.EDITPRO_LOOK -> drawPlaneClip(prog, aspect, texA, baseUniforms, layerTx, layerTy, layerRot, layerScale)
         }
     }
 
@@ -107,7 +113,11 @@ class MotionGlRenderer : GLSurfaceView.Renderer {
         aspect: Float,
         rawP: Double,
         easedP: Float,
-        u: GpuMath.RenderUniforms
+        u: GpuMath.RenderUniforms,
+        tx: Float,
+        ty: Float,
+        rotZ: Float,
+        scale: Float
     ) {
         GLES20.glEnable(GLES20.GL_DEPTH_TEST)
         GLES20.glDepthMask(true)
@@ -117,7 +127,8 @@ class MotionGlRenderer : GLSurfaceView.Renderer {
         val proj = GpuMath.perspective(42f, aspect, 0.1f, 30f)
         val cam = CompEngine.evalCamera(c, rawP)
         val view = GpuMath.viewFromCamera(cam)
-        val mvp = GpuMath.multiply(proj, view)
+        val model = GpuMath.modelTransform(tx * aspect * 2f, -ty * 2f, -rotZ, scale * 0.85f, scale * 0.85f)
+        val mvp = GpuMath.multiply(proj, GpuMath.multiply(view, model))
 
         GLES20.glUniformMatrix4fv(prog.uMvpMatrix, 1, false, mvp, 0)
         prog.applyUniforms(u)
@@ -126,7 +137,7 @@ class MotionGlRenderer : GLSurfaceView.Renderer {
         for (face in faces) {
             if (face.face == "side") {
                 GLES20.glUniform1f(prog.uUseFlatColor, 1f)
-                GLES20.glUniform4f(prog.uFlatColor, 0.08f, 0.09f, 0.12f, 1f)
+                GLES20.glUniform4f(prog.uFlatColor, 0.10f, 0.11f, 0.14f, 1f)
             } else {
                 GLES20.glUniform1f(prog.uUseFlatColor, 0f)
                 GLES20.glActiveTexture(GLES20.GL_TEXTURE0)
@@ -142,66 +153,53 @@ class MotionGlRenderer : GLSurfaceView.Renderer {
         c: Composition,
         aspect: Float,
         p: Float,
-        u: GpuMath.RenderUniforms
+        u: GpuMath.RenderUniforms,
+        offX: Float,
+        offY: Float,
+        offRot: Float,
+        offScale: Float
     ) {
         val cp = p.coerceIn(0f, 1f)
         when (c.transition2D) {
             Transition2DKind.DISSOLVE -> {
-                drawPlaneClip(prog, aspect, texA, u.copy(opacity = 1f))
-                drawPlaneClip(prog, aspect, texB, u.copy(opacity = cp))
+                drawPlaneClip(prog, aspect, texA, u.copy(opacity = u.opacity), offX, offY, offRot, offScale)
+                drawPlaneClip(prog, aspect, texB, u.copy(opacity = cp * u.opacity), offX, offY, offRot, offScale)
             }
             Transition2DKind.DIP -> {
-                if (cp < 0.5f) drawPlaneClip(prog, aspect, texA, u.copy(opacity = 1f - cp * 2f))
-                else drawPlaneClip(prog, aspect, texB, u.copy(opacity = (cp - 0.5f) * 2f))
+                if (cp < 0.5f) drawPlaneClip(prog, aspect, texA, u.copy(opacity = (1f - cp * 2f) * u.opacity), offX, offY, offRot, offScale)
+                else drawPlaneClip(prog, aspect, texB, u.copy(opacity = ((cp - 0.5f) * 2f) * u.opacity), offX, offY, offRot, offScale)
             }
             Transition2DKind.SLIDE, Transition2DKind.PUSH -> {
                 val dx = (c.params["dx"] ?: -1.0).toFloat()
                 val dy = (c.params["dy"] ?: 0.0).toFloat()
-                drawPlaneClip(prog, aspect, texA, u, tx = dx * p, ty = dy * p)
-                drawPlaneClip(prog, aspect, texB, u, tx = -dx * (1f - p), ty = -dy * (1f - p))
+                drawPlaneClip(prog, aspect, texA, u, tx = dx * p + offX, ty = dy * p + offY, rotZ = offRot, scale = offScale)
+                drawPlaneClip(prog, aspect, texB, u, tx = -dx * (1f - p) + offX, ty = -dy * (1f - p) + offY, rotZ = offRot, scale = offScale)
             }
             Transition2DKind.ZOOM -> {
                 val from = (c.params["fromScale"] ?: 0.72).toFloat()
                 val to = (c.params["toScale"] ?: 1.50).toFloat()
-                val outScale = 1f + (to - 1f) * p
-                val inScale = from + (1f - from) * p
-                drawPlaneClip(prog, aspect, texA, u.copy(opacity = 1f - cp), scale = outScale)
-                drawPlaneClip(prog, aspect, texB, u.copy(opacity = cp), scale = inScale)
+                drawPlaneClip(prog, aspect, texA, u.copy(opacity = (1f - cp) * u.opacity), tx = offX, ty = offY, rotZ = offRot, scale = (1f + (to - 1f) * p) * offScale)
+                drawPlaneClip(prog, aspect, texB, u.copy(opacity = cp * u.opacity), tx = offX, ty = offY, rotZ = offRot, scale = (from + (1f - from) * p) * offScale)
             }
             Transition2DKind.WIPE -> {
                 val dx = (c.params["dx"] ?: -1.0).toFloat()
-                drawPlaneClip(prog, aspect, texA, u.copy(opacity = 1f - cp), tx = dx * cp * 0.25f)
-                drawPlaneClip(prog, aspect, texB, u.copy(opacity = cp), tx = -dx * (1f - cp) * 0.25f)
+                drawPlaneClip(prog, aspect, texA, u.copy(opacity = (1f - cp) * u.opacity), tx = dx * cp * 0.25f + offX, ty = offY, rotZ = offRot, scale = offScale)
+                drawPlaneClip(prog, aspect, texB, u.copy(opacity = cp * u.opacity), tx = -dx * (1f - cp) * 0.25f + offX, ty = offY, rotZ = offRot, scale = offScale)
             }
             Transition2DKind.SHAKE -> {
                 val amp = (c.params["amplitude"] ?: 0.04).toFloat()
                 val freq = (c.params["frequency"] ?: 8.0).toFloat()
                 val osc = sin(cp * freq * 6.2831853f) * amp * (1f - cp)
-                drawPlaneClip(prog, aspect, texA, u.copy(opacity = 1f - cp), tx = osc, ty = osc * 0.6f)
-                drawPlaneClip(prog, aspect, texB, u.copy(opacity = cp), tx = -osc, ty = -osc * 0.6f)
+                drawPlaneClip(prog, aspect, texA, u.copy(opacity = (1f - cp) * u.opacity), tx = osc + offX, ty = osc * 0.6f + offY, rotZ = offRot, scale = offScale)
+                drawPlaneClip(prog, aspect, texB, u.copy(opacity = cp * u.opacity), tx = -osc + offX, ty = -osc * 0.6f + offY, rotZ = offRot, scale = offScale)
             }
             Transition2DKind.SPIN -> {
                 val turns = (c.params["turns"] ?: 0.25).toFloat()
                 val rot = cp * 360f * turns
-                drawPlaneClip(prog, aspect, texA, u.copy(opacity = 1f - cp), rotZ = rot, scale = 1f - cp * 0.25f)
-                drawPlaneClip(prog, aspect, texB, u.copy(opacity = cp), rotZ = rot - 360f * turns, scale = 0.75f + cp * 0.25f)
+                drawPlaneClip(prog, aspect, texA, u.copy(opacity = (1f - cp) * u.opacity), tx = offX, ty = offY, rotZ = rot + offRot, scale = (1f - cp * 0.25f) * offScale)
+                drawPlaneClip(prog, aspect, texB, u.copy(opacity = cp * u.opacity), tx = offX, ty = offY, rotZ = rot - 360f * turns + offRot, scale = (0.75f + cp * 0.25f) * offScale)
             }
         }
-    }
-
-    private fun drawPreset(
-        prog: MotionShaderProgram,
-        c: Composition,
-        aspect: Float,
-        tSec: Double,
-        u: GpuMath.RenderUniforms
-    ) {
-        val scale = (CompEngine.evalProp(c, PropId.SCALE, tSec) / 100.0).toFloat().coerceAtLeast(0.05f)
-        val opacity = (CompEngine.evalProp(c, PropId.OPACITY, tSec) / 100.0).toFloat().coerceIn(0f, 1f)
-        val rot = CompEngine.evalProp(c, PropId.ROTATION, tSec).toFloat()
-        val tx = (CompEngine.evalProp(c, PropId.POS_X, tSec) / 100.0).toFloat()
-        val ty = (CompEngine.evalProp(c, PropId.POS_Y, tSec) / 100.0).toFloat()
-        drawPlaneClip(prog, aspect, texA, u.copy(opacity = opacity), tx = tx, ty = ty, rotZ = rot, scale = scale)
     }
 
     private fun drawPlaneClip(
@@ -219,7 +217,7 @@ class MotionGlRenderer : GLSurfaceView.Renderer {
         val faces = PrimitiveGeometry.build(Primitive.PLANE, aspect, 0f)
         val proj = GpuMath.perspective(42f, aspect, 0.1f, 30f)
         val view = GpuMath.lookAt(0f, 0f, 2.60f, 0f, 0f, 0f, 0f, 1f, 0f)
-        val model = GpuMath.modelTransform(tx * aspect * 2f, -ty * 2f, -rotZ, scale, scale)
+        val model = GpuMath.modelTransform(tx * aspect * 2f, -ty * 2f, -rotZ, scale * 0.85f, scale * 0.85f)
         val mvp = GpuMath.multiply(proj, GpuMath.multiply(view, model))
         GLES20.glUniformMatrix4fv(prog.uMvpMatrix, 1, false, mvp, 0)
         prog.applyUniforms(u)
@@ -234,15 +232,9 @@ class MotionGlRenderer : GLSurfaceView.Renderer {
     private fun ensureUploaded(bmp: Bitmap, isB: Boolean) {
         val key = (System.identityHashCode(bmp).toLong() shl 32) or (bmp.generationId.toLong() and 0xFFFF_FFFFL)
         if (isB) {
-            if (key != lastKeyB) {
-                MotionShaderProgram.uploadBitmap(texB, bmp)
-                lastKeyB = key
-            }
+            if (key != lastKeyB) { MotionShaderProgram.uploadBitmap(texB, bmp); lastKeyB = key }
         } else {
-            if (key != lastKeyA) {
-                MotionShaderProgram.uploadBitmap(texA, bmp)
-                lastKeyA = key
-            }
+            if (key != lastKeyA) { MotionShaderProgram.uploadBitmap(texA, bmp); lastKeyA = key }
         }
     }
 
@@ -254,9 +246,7 @@ class MotionGlRenderer : GLSurfaceView.Renderer {
                 .order(ByteOrder.nativeOrder())
                 .asFloatBuffer()
                 .also { vertexBuffer = it }
-        buf.clear()
-        buf.put(vertices)
-        buf.flip()
+        buf.clear(); buf.put(vertices); buf.flip()
         buf.position(0)
         GLES20.glEnableVertexAttribArray(prog.aPosition)
         GLES20.glVertexAttribPointer(prog.aPosition, 3, GLES20.GL_FLOAT, false, stride, buf)
@@ -270,13 +260,5 @@ class MotionGlRenderer : GLSurfaceView.Renderer {
         GLES20.glDisableVertexAttribArray(prog.aPosition)
         GLES20.glDisableVertexAttribArray(prog.aTexCoord)
         GLES20.glDisableVertexAttribArray(prog.aNormal)
-    }
-
-    fun release() {
-        program?.release()
-        program = null
-        val ids = intArrayOf(texA, texB).filter { it != 0 }.toIntArray()
-        if (ids.isNotEmpty()) GLES20.glDeleteTextures(ids.size, ids, 0)
-        texA = 0; texB = 0
     }
 }

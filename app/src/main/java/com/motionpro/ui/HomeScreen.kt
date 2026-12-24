@@ -27,7 +27,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -38,7 +37,7 @@ import com.motionpro.model.Composition
 import com.motionpro.model.ExportTarget
 import com.motionpro.model.TemplateLibrary
 
-/** Adobe After Effects-inspired Home Screen for MotionPro. */
+/** Clean, calm Home Screen with matte grey silver-outlined cards and zero commentary text. */
 @Composable
 fun HomeScreen(
     savedComps: List<Composition>,
@@ -57,17 +56,14 @@ fun HomeScreen(
                 Column(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier
-                        .width(226.dp)
+                        .width(214.dp)
                         .fillMaxHeight()
                         .background(AeTheme.BgWindowChrome)
                         .padding(18.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        MoLogoBadge(size = 32.dp)
-                        Column {
-                            Text("MotionPro", color = AeTheme.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Bold)
-                            Text("FX Companion for EditPro", color = AeTheme.Violet, fontSize = 9.5.sp)
-                        }
+                        MoLogoBadge(size = 28.dp)
+                        Text("MotionPro", color = AeTheme.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     }
 
                     Box(
@@ -75,11 +71,11 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(34.dp)
-                            .clip(RoundedCornerShape(AeTheme.RadiusPill))
+                            .clip(RoundedCornerShape(AeTheme.RadiusControl))
                             .background(AeTheme.Blue)
                             .clickable { onCreateComp(ExportTarget.EDITPRO_EFFECT_3D) }
                     ) {
-                        Text("New Composition", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text("New", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
 
                     Box(
@@ -87,55 +83,29 @@ fun HomeScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(32.dp)
-                            .clip(RoundedCornerShape(AeTheme.RadiusPill))
-                            .background(AeTheme.BgControl)
-                            .border(0.75.dp, AeTheme.Violet.copy(alpha = 0.55f), RoundedCornerShape(AeTheme.RadiusPill))
+                            .clip(RoundedCornerShape(AeTheme.RadiusControl))
+                            .background(AeTheme.CardGrey)
+                            .border(1.dp, AeTheme.SilverOutlineSubtle, RoundedCornerShape(AeTheme.RadiusControl))
                             .clickable(onClick = onImportJson)
                     ) {
-                        Text("+ Import FX JSON", color = AeTheme.VioletBright, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
-
-                    Box(Modifier.fillMaxWidth().height(AeTheme.Hairline).background(AeTheme.BorderHairline))
-
-                    // Bridge status chip
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(AeTheme.RadiusControl))
-                            .background(AeTheme.BgPanelDeep)
-                            .border(AeTheme.Hairline, if (editProReady) AeTheme.ValidGreen.copy(0.5f) else AeTheme.BorderHairline, RoundedCornerShape(AeTheme.RadiusControl))
-                            .padding(9.dp)
-                    ) {
-                        Text("EDITPRO BRIDGE", color = AeTheme.TextDim, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
-                        Text(
-                            if (editProReady) "Linked: ${editProPackage ?: "EditPro"}"
-                            else if (editProPackage != null) "Installed ($editProPackage)"
-                            else "Share / Export JSON ready",
-                            color = if (editProReady) AeTheme.ValidGreen else AeTheme.TextSecondary,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Medium
-                        )
+                        Text("Import JSON", color = AeTheme.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
                     }
 
                     Spacer(Modifier.weight(1f))
 
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(3.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(AeTheme.RadiusControl))
-                            .background(AeTheme.BgPanelDeep)
-                            .border(AeTheme.Hairline, AeTheme.BorderHairline, RoundedCornerShape(AeTheme.RadiusControl))
-                            .padding(9.dp)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Text("AE SHORTCUTS", color = AeTheme.TextDim, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp)
-                        Text("Space · F9 · F (Graph)", color = AeTheme.TextMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-                        Text("C (3D Orbit) · B/N · J/K", color = AeTheme.TextMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
-                        Text("U (Keys) · Ctrl+E (Send)", color = AeTheme.TextMuted, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+                        Box(Modifier.size(6.dp).clip(RoundedCornerShape(3.dp)).background(if (editProReady) AeTheme.ValidGreen else AeTheme.TextDim))
+                        Text(
+                            editProPackage ?: "EditPro",
+                            color = AeTheme.TextMuted,
+                            fontSize = 10.sp
+                        )
                     }
                 }
-                Box(Modifier.width(AeTheme.Hairline).fillMaxHeight().background(AeTheme.BorderHairline))
+                Box(Modifier.width(AeTheme.Hairline).fillMaxHeight().background(AeTheme.BorderSubtle))
             }
 
             Column(
@@ -147,37 +117,37 @@ fun HomeScreen(
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     if (!showSideRail) {
-                        MoLogoBadge(size = 28.dp)
+                        MoLogoBadge(size = 26.dp)
                         Spacer(Modifier.width(10.dp))
                     }
                     Text(
-                        if (showSideRail) "Compositions & FX Templates" else "MotionPro",
+                        "MotionPro",
                         color = AeTheme.TextPrimary,
-                        fontSize = if (showSideRail) 20.sp else 17.sp,
+                        fontSize = if (showSideRail) 18.sp else 16.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f)
                     )
                     if (!showSideRail) {
-                        AeSmallChip("+ Import", active = false, accent = AeTheme.Violet, onClick = onImportJson)
+                        AeSmallChip("Import", active = false, onClick = onImportJson)
                     }
                 }
 
-                // Quick-Create Strip
+                // Minimal create pills
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
                 ) {
-                    QuickCreatePill("3D Transition", AeTheme.Violet) { onCreateComp(ExportTarget.EDITPRO_EFFECT_3D) }
-                    QuickCreatePill("2D Transition", AeTheme.BlueTimecode) { onCreateComp(ExportTarget.EDITPRO_TRANSITION_2D) }
-                    QuickCreatePill("Keyframe Preset", AeTheme.RamGreen) { onCreateComp(ExportTarget.EDITPRO_PRESET) }
-                    QuickCreatePill("Color Look", AeTheme.Warning) { onCreateComp(ExportTarget.EDITPRO_LOOK) }
+                    QuickCreatePill("3D Transition") { onCreateComp(ExportTarget.EDITPRO_EFFECT_3D) }
+                    QuickCreatePill("2D Transition") { onCreateComp(ExportTarget.EDITPRO_TRANSITION_2D) }
+                    QuickCreatePill("Preset") { onCreateComp(ExportTarget.EDITPRO_PRESET) }
+                    QuickCreatePill("Look") { onCreateComp(ExportTarget.EDITPRO_LOOK) }
                 }
 
-                Box(Modifier.fillMaxWidth().height(AeTheme.Hairline).background(AeTheme.BorderHairline))
+                Box(Modifier.fillMaxWidth().height(AeTheme.Hairline).background(AeTheme.BorderSubtle))
 
                 val items = savedComps + TemplateLibrary.STARTERS
                 LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 185.dp),
+                    columns = GridCells.Adaptive(minSize = 168.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier.weight(1f)
@@ -192,83 +162,78 @@ fun HomeScreen(
 }
 
 @Composable
-private fun QuickCreatePill(label: String, accent: Color, onClick: () -> Unit) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+private fun QuickCreatePill(label: String, onClick: () -> Unit) {
+    Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(AeTheme.RadiusPill))
-            .background(AeTheme.BgPanelElevated)
-            .border(0.75.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(AeTheme.RadiusPill))
+            .clip(RoundedCornerShape(AeTheme.RadiusControl))
+            .background(AeTheme.CardGrey)
+            .border(1.dp, AeTheme.SilverOutlineSubtle, RoundedCornerShape(AeTheme.RadiusControl))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp)
+            .padding(horizontal = 11.dp, vertical = 6.dp)
     ) {
-        Box(Modifier.size(7.dp).clip(RoundedCornerShape(3.5.dp)).background(accent))
-        Text("+ $label", color = AeTheme.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Medium)
+        Text("+ $label", color = AeTheme.TextPrimary, fontSize = 10.5.sp, fontWeight = FontWeight.Medium)
     }
 }
 
+/** Flat grey card with crisp silver outline, subtle wireframe icon, and clear label. */
 @Composable
 private fun CompCard(comp: Composition, onOpen: () -> Unit, onDelete: () -> Unit) {
-    val accent = when (comp.target) {
-        ExportTarget.EDITPRO_EFFECT_3D -> AeTheme.Violet
-        ExportTarget.EDITPRO_TRANSITION_2D -> AeTheme.BlueTimecode
-        ExportTarget.EDITPRO_PRESET -> AeTheme.RamGreen
-        ExportTarget.EDITPRO_LOOK -> AeTheme.Warning
-    }
     Column(
         modifier = Modifier
             .clip(RoundedCornerShape(AeTheme.RadiusCard))
-            .background(AeTheme.BgPanel)
-            .border(AeTheme.Hairline, AeTheme.BorderHairline, RoundedCornerShape(AeTheme.RadiusCard))
+            .background(AeTheme.CardGrey)
+            .border(1.dp, AeTheme.SilverOutline, RoundedCornerShape(AeTheme.RadiusCard))
             .clickable(onClick = onOpen)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(74.dp)
-                .background(
-                    Brush.linearGradient(
-                        listOf(Color(0xFF0F1020), accent.copy(alpha = 0.42f), Color(0xFF141422))
-                    )
-                )
+                .height(76.dp)
+                .background(AeTheme.CardGrey)
                 .padding(8.dp)
         ) {
+            EffectWireframeGlyph(
+                target = comp.target,
+                tint = AeTheme.SilverIcon,
+                size = 30.dp,
+                modifier = Modifier.align(Alignment.Center)
+            )
             Text(
                 comp.target.shortLabel.uppercase(),
-                color = Color.White,
-                fontSize = 8.5.sp,
-                fontWeight = FontWeight.Bold,
+                color = AeTheme.SilverIcon,
+                fontSize = 8.sp,
+                fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.6.sp,
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(Color(0x88000000))
-                    .padding(horizontal = 5.dp, vertical = 2.dp)
+                modifier = Modifier.align(Alignment.TopStart)
+            )
+            Text(
+                "%.2fs".format(comp.durationSec),
+                color = AeTheme.TextMuted,
+                fontSize = 8.5.sp,
+                fontFamily = FontFamily.Monospace,
+                modifier = Modifier.align(Alignment.BottomEnd)
             )
             if (comp.isCustom) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(Color(0x88000000))
                         .clickable(onClick = onDelete)
-                        .padding(4.dp)
+                        .padding(2.dp)
                 ) {
-                    AeGlyph(AeGlyphKind.TRASH, Color.White, 11.dp)
+                    AeGlyph(AeGlyphKind.TRASH, AeTheme.TextMuted, 11.dp)
                 }
             }
-            Text(
-                "%.2fs".format(comp.durationSec),
-                color = Color(0xDDECECF2),
-                fontSize = 9.5.sp,
-                fontFamily = FontFamily.Monospace,
-                modifier = Modifier.align(Alignment.BottomEnd)
-            )
         }
-        Column(modifier = Modifier.padding(9.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(comp.name, color = AeTheme.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(comp.category, color = AeTheme.TextMuted, fontSize = 9.5.sp, maxLines = 1)
+        Box(Modifier.fillMaxWidth().height(AeTheme.Hairline).background(AeTheme.SilverOutlineSubtle))
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Text(
+                comp.name,
+                color = AeTheme.TextPrimary,
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
     }
 }

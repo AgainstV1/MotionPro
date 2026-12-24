@@ -194,7 +194,7 @@ fun AeGraphEditor(
                         val pt = toPx(i.toDouble() / samples, speeds[i] / maxS)
                         if (i == 0) path.moveTo(pt.x, pt.y) else path.lineTo(pt.x, pt.y)
                     }
-                    drawPath(path, AeTheme.VioletBright, style = Stroke(width = 3f, cap = StrokeCap.Round))
+                    drawPath(path, AeTheme.Violet, style = Stroke(width = 3f, cap = StrokeCap.Round))
                 } else {
                     // Value cubic-bezier curve
                     val path = Path()

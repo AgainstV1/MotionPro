@@ -20,43 +20,51 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.motionpro.model.CompEngine
 import com.motionpro.model.CompLayer
 import com.motionpro.model.EasePresets
+import com.motionpro.model.KeyframeInterp
+import com.motionpro.model.LayerRole
 import com.motionpro.model.PropId
+import com.motionpro.model.PropertyKeyframe
 import com.motionpro.viewmodel.CompViewModel
 import com.motionpro.viewmodel.MotionUiState
 import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
- * Authentic After Effects Composition Timeline with:
- * - Layer stack with twirly chevrons, Eye/Lock/3D Cube switches & AE square label chips
- * - Animated property sub-rows with Stopwatch toggles (`⏱`) & `< ◆ >` keyframe nav
- * - Green RAM Preview cache bar & Work Area (`B`/`N`) shading
- * - Interactive keyframe diamonds / Easy Ease hourglasses (drag horizontally to retime!)
- * - Toggle directly into the interactive Graph Editor
+ * Clean After Effects timeline modeled directly after the reference screenshot:
+ * - Minimal header bar with Comp tab, SMPTE blue timecode, compact transport & Graph toggle
+ * - Dedicated `< ◆ >` add/remove/navigate keyframe controls on every property row
+ * - `+ Prop` & `+ Layer` menus so any property can be added & animated
+ * - Soft matte rounded layer bars (lavender/peach/mint/sky) with clean ruler & playhead
  */
 @Composable
 fun AeTimelinePanel(
@@ -69,38 +77,91 @@ fun AeTimelinePanel(
 ) {
     val comp = state.comp
     val dur = max(0.1, comp.durationSec)
-    val leftHeaderWidth = if (compact) 154.dp else 248.dp
+    val leftWidth = if (compact) 186.dp else 318.dp
+    var showAddPropMenu by remember { mutableStateOf(false) }
+    var showAddLayerMenu by remember { mutableStateOf(false) }
+
+    val activeLayer = comp.layers.firstOrNull { it.id == state.selectedLayerId } ?: comp.layers.firstOrNull()
 
     AePanelFrame(
         focused = focused,
         onFocus = onFocus,
-        tabs = listOf("Comp: ${comp.name}", "Render Queue"),
+        tabs = listOf(comp.name),
         selectedTab = 0,
         onSelectTab = {},
         trailing = {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                Text(
-                    CompEngine.formatSmpte(state.playheadSec, comp.fps),
-                    style = AeTheme.TimecodeSmall
-                )
-                AeSmallChip("F9 Ease", active = false) { vm.applyEasePreset(EasePresets.EASY_EASE) }
-                AeSmallChip("U Keys", active = state.animatedPropsOnly) { vm.toggleAnimatedOnly() }
-                AeSmallChip(
-                    label = if (state.showGraphEditor) "Timeline" else "Graph",
-                    active = state.showGraphEditor,
-                    accent = AeTheme.Violet
-                ) { vm.toggleGraphEditor() }
+                Text(CompEngine.formatSmpte(state.playheadSec, comp.fps), style = AeTheme.TimecodeSmall)
+                Spacer(Modifier.width(2.dp))
+                TimelineMiniIcon(AeGlyphKind.SKIP_START) { vm.seek(0.0) }
+                TimelineMiniIcon(if (state.isPlaying) AeGlyphKind.PAUSE else AeGlyphKind.PLAY, tint = AeTheme.TextPrimary) { vm.togglePlay() }
+                TimelineMiniIcon(AeGlyphKind.SKIP_END) { vm.seek(dur) }
+                Box(Modifier.width(AeTheme.Hairline).height(14.dp).background(AeTheme.Border))
+
+                // + Layer menu
+                Box {
+                    AeTextAction("+ Layer") { showAddLayerMenu = true }
+                    DropdownMenu(
+                        expanded = showAddLayerMenu,
+                        onDismissRequest = { showAddLayerMenu = false },
+                        modifier = Modifier.background(AeTheme.BgMenuFrosted)
+                    ) {
+                        LayerRole.entries.forEach { role ->
+                            DropdownMenuItem(
+                                text = { Text(role.label, color = AeTheme.TextPrimary, fontSize = 11.sp) },
+                                onClick = { vm.addLayer(role); showAddLayerMenu = false }
+                            )
+                        }
+                    }
+                }
+
+                // + Property menu
+                Box {
+                    AeTextAction("+ Prop") { showAddPropMenu = true }
+                    DropdownMenu(
+                        expanded = showAddPropMenu,
+                        onDismissRequest = { showAddPropMenu = false },
+                        modifier = Modifier.background(AeTheme.BgMenuFrosted)
+                    ) {
+                        PropId.entries.forEach { p ->
+                            DropdownMenuItem(
+                                text = { Text("${p.group} · ${p.label}", color = AeTheme.TextPrimary, fontSize = 11.sp) },
+                                onClick = {
+                                    activeLayer?.let { vm.addPropertyToLayer(it.id, p) }
+                                    showAddPropMenu = false
+                                }
+                            )
+                        }
+                    }
+                }
+
+                if (!compact) {
+                    AeTextAction("Ease") { vm.applyEasePreset(EasePresets.EASY_EASE) }
+                    if (state.selectedKeyId != null) {
+                        AeTextAction("Rev") { vm.reverseActiveKeyframes() }
+                        TimelineMiniIcon(AeGlyphKind.TRASH, tint = AeTheme.Danger) { vm.deleteSelectedKeyframe() }
+                    }
+                }
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(if (state.showGraphEditor) AeTheme.BlueSoft else Color.Transparent)
+                        .clickable { vm.toggleGraphEditor() }
+                ) {
+                    AeGlyph(AeGlyphKind.GRAPH, if (state.showGraphEditor) AeTheme.BlueTimecode else AeTheme.TextSecondary, 13.dp)
+                }
             }
         },
         modifier = modifier
     ) {
         if (state.showGraphEditor) {
-            val activeLayer = comp.layers.firstOrNull { it.id == state.selectedLayerId }
             val activeKeys = activeLayer?.properties?.get(state.selectedProp).orEmpty()
             val activeKey = activeKeys.firstOrNull { it.id == state.selectedKeyId } ?: activeKeys.firstOrNull()
-            val activeCurve = activeKey?.outEase ?: comp.globalCurve
             AeGraphEditor(
-                curve = activeCurve,
+                curve = activeKey?.outEase ?: comp.globalCurve,
                 speedMode = state.speedGraphMode,
                 activeProp = state.selectedProp,
                 playheadNorm = (state.playheadSec / dur).toFloat().coerceIn(0f, 1f),
@@ -109,85 +170,55 @@ fun AeTimelinePanel(
                 onPresetSelected = vm::applyEasePreset
             )
         } else {
-            var trackWidthPx by remember { mutableFloatStateOf(400f) }
+            var trackWidthPx by remember { mutableFloatStateOf(420f) }
 
             Column(modifier = Modifier.fillMaxSize()) {
-                // Header Row: Layer column headers | Ruler + Work Area + RAM green bar
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(34.dp)
-                        .background(AeTheme.BgRuler)
-                ) {
-                    // Left column header
+                // Ruler row
+                Row(modifier = Modifier.fillMaxWidth().height(26.dp).background(AeTheme.BgRuler)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier
-                            .width(leftHeaderWidth)
-                            .fillMaxHeight()
-                            .background(AeTheme.BgTrackHeader)
-                            .padding(horizontal = 8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        modifier = Modifier.width(leftWidth).fillMaxHeight().background(AeTheme.BgTrackHeader).padding(horizontal = 10.dp)
                     ) {
-                        Text("#", color = AeTheme.TextDim, fontSize = 9.sp, fontWeight = FontWeight.Bold)
                         AeGlyph(AeGlyphKind.EYE, AeTheme.TextMuted, 11.dp)
                         AeGlyph(AeGlyphKind.LOCK, AeTheme.TextMuted, 10.dp)
                         AeGlyph(AeGlyphKind.CUBE_3D, AeTheme.TextMuted, 10.dp)
-                        Text("Layer Name", color = AeTheme.TextMuted, fontSize = 9.5.sp, modifier = Modifier.weight(1f))
-                        Text("Source", color = AeTheme.TextDim, fontSize = 8.5.sp)
+                        Text("Layer", color = AeTheme.TextMuted, fontSize = 9.5.sp, modifier = Modifier.weight(1f))
+                        if (!compact) Text("Keys", color = AeTheme.TextDim, fontSize = 9.sp)
                     }
 
                     Box(Modifier.width(AeTheme.Hairline).fillMaxHeight().background(AeTheme.Border))
 
-                    // Time Ruler + Work Area + Green RAM Cache bar
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
                             .onSizeChanged { trackWidthPx = it.width.toFloat().coerceAtLeast(1f) }
                             .pointerInput(dur) {
-                                detectTapGestures { offset ->
-                                    val t = (offset.x / trackWidthPx) * dur
-                                    vm.seek(t.toDouble())
-                                }
+                                detectTapGestures { offset -> vm.seek((offset.x / trackWidthPx).coerceIn(0f, 1f) * dur) }
                             }
                             .pointerInput(dur) {
                                 detectHorizontalDragGestures { change, _ ->
                                     change.consume()
-                                    val t = (change.position.x / trackWidthPx).coerceIn(0f, 1f) * dur
-                                    vm.seek(t.toDouble())
+                                    vm.seek((change.position.x / trackWidthPx).coerceIn(0f, 1f) * dur)
                                 }
                             }
                     ) {
-                        // Classic AE green RAM preview cache bar
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomStart)
-                                .fillMaxWidth()
-                                .height(3.dp)
-                                .background(AeTheme.RamGreen)
-                        )
-
-                        // Ruler tick marks, Work Area highlight & playhead
                         val waStartF = (comp.workAreaStartSec / dur).toFloat().coerceIn(0f, 1f)
                         val waEndF = (comp.workAreaEndSec / dur).toFloat().coerceIn(waStartF, 1f)
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val w = size.width
                             val h = size.height
-                            drawRect(
-                                color = AeTheme.WorkAreaBg,
-                                topLeft = Offset(waStartF * w, h * 0.56f),
-                                size = androidx.compose.ui.geometry.Size(((waEndF - waStartF) * w).coerceAtLeast(2f), h * 0.30f)
-                            )
-                            drawLine(AeTheme.BlueTimecode, Offset(waStartF * w, h * 0.56f), Offset(waStartF * w, h * 0.86f), strokeWidth = 2.5f)
-                            drawLine(AeTheme.BlueTimecode, Offset(waEndF * w, h * 0.56f), Offset(waEndF * w, h * 0.86f), strokeWidth = 2.5f)
-                            val ticks = 8
+                            // Subtle work area line
+                            drawRect(AeTheme.WorkAreaBg, Offset(waStartF * w, h - 5f), Size(((waEndF - waStartF) * w).coerceAtLeast(2f), 5f))
+                            drawLine(AeTheme.RamGreen, Offset(0f, h - 1.5f), Offset(w, h - 1.5f), strokeWidth = 2f)
+                            val ticks = 4
                             for (i in 0..ticks) {
                                 val x = (i.toFloat() / ticks) * w
-                                drawLine(AeTheme.BorderStrong, Offset(x, h * 0.45f), Offset(x, h - 4f), strokeWidth = 1f)
+                                drawLine(AeTheme.BorderStrong, Offset(x, h * 0.55f), Offset(x, h - 3f), strokeWidth = 1f)
                             }
-                            val phX = ((state.playheadSec / dur).toFloat().coerceIn(0f, 1f)) * w
-                            drawLine(AeTheme.BlueTimecode, Offset(phX, 0f), Offset(phX, h), strokeWidth = 2f)
+                            val phX = (state.playheadSec / dur).toFloat().coerceIn(0f, 1f) * w
+                            drawLine(AeTheme.BlueTimecode, Offset(phX, 0f), Offset(phX, h), strokeWidth = 1.6f)
                         }
                         Row(
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -202,29 +233,25 @@ fun AeTimelinePanel(
 
                 Box(Modifier.fillMaxWidth().height(AeTheme.Hairline).background(AeTheme.Border))
 
-                // Scrollable Layer Rows + Keyframe Tracks
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
-                ) {
+                // Layer stack
+                Column(modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
                     comp.layers.forEachIndexed { idx, layer ->
                         val bg = if (idx % 2 == 0) AeTheme.BgTimelineLane else AeTheme.BgTimelineLaneAlt
                         val selected = layer.id == state.selectedLayerId
                         AeLayerRow(
-                            index = idx + 1,
                             layer = layer,
                             selected = selected,
-                            leftWidth = leftHeaderWidth,
+                            leftWidth = leftWidth,
                             rowBg = bg,
                             durationSec = dur,
                             playheadSec = state.playheadSec,
+                            compact = compact,
                             onSelect = { vm.selectLayer(layer.id) },
                             onToggleExpand = { vm.toggleLayerExpanded(layer.id) },
                             onToggleVisible = { vm.updateLayerSwitches(layer.id) { it.copy(visible = !it.visible) } },
                             onToggleLock = { vm.updateLayerSwitches(layer.id) { it.copy(locked = !it.locked) } },
-                            onToggle3D = { vm.updateLayerSwitches(layer.id) { it.copy(is3D = !it.is3D) } }
+                            onToggle3D = { vm.updateLayerSwitches(layer.id) { it.copy(is3D = !it.is3D) } },
+                            onToggleBlur = { vm.updateLayerSwitches(layer.id) { it.copy(motionBlur = !it.motionBlur) } }
                         )
 
                         if (layer.expanded) {
@@ -235,19 +262,27 @@ fun AeTimelinePanel(
                             }
                             propsToShow.forEach { prop ->
                                 val keys = layer.properties[prop].orEmpty()
-                                val value = CompEngine.evalTrack(keys, layer.baseValues[prop] ?: prop.defaultValue, state.playheadSec)
+                                val value = CompEngine.evalLayerProp(layer, prop, state.playheadSec)
+                                val hasKeyNow = CompEngine.hasKeyframeAt(layer, prop, state.playheadSec, comp.fps)
                                 AePropertyRow(
-                                    layer = layer,
                                     prop = prop,
                                     value = value,
                                     keys = keys,
+                                    hasKeyAtPlayhead = hasKeyNow,
                                     selected = selected && state.selectedProp == prop,
                                     selectedKeyId = state.selectedKeyId,
-                                    leftWidth = leftHeaderWidth,
+                                    leftWidth = leftWidth,
                                     durationSec = dur,
                                     playheadSec = state.playheadSec,
+                                    compact = compact,
                                     onSelectProp = { vm.selectProperty(layer.id, prop) },
                                     onToggleStopwatch = { vm.toggleStopwatch(layer.id, prop) },
+                                    onPrevKey = { vm.jumpKeyframe(-1) },
+                                    onToggleKey = { vm.toggleKeyframeAtPlayhead(layer.id, prop) },
+                                    onNextKey = { vm.jumpKeyframe(1) },
+                                    onScrubValue = { delta ->
+                                        vm.setPropertyAtPlayhead(layer.id, prop, value + delta, addKey = keys.isNotEmpty())
+                                    },
                                     onSelectKey = { keyId ->
                                         vm.selectProperty(layer.id, prop)
                                         vm.selectKey(keyId)
@@ -259,92 +294,93 @@ fun AeTimelinePanel(
                             }
                         }
                     }
-
-                    if (comp.layers.isEmpty()) {
-                        Box(Modifier.fillMaxWidth().padding(18.dp), contentAlignment = Alignment.Center) {
-                            Text("No layers in composition", color = AeTheme.TextMuted, fontSize = 11.sp)
-                        }
-                    }
                 }
             }
         }
     }
 }
 
+private fun softBarColor(role: LayerRole): Color = when (role) {
+    LayerRole.OUTGOING -> AeTheme.LayerLavender
+    LayerRole.INCOMING -> AeTheme.LayerPeach
+    LayerRole.ADJUSTMENT -> AeTheme.LayerSky
+    LayerRole.CAMERA -> AeTheme.LayerMint
+}
+
 @Composable
 private fun AeLayerRow(
-    index: Int,
     layer: CompLayer,
     selected: Boolean,
-    leftWidth: androidx.compose.ui.unit.Dp,
+    leftWidth: Dp,
     rowBg: Color,
     durationSec: Double,
     playheadSec: Double,
+    compact: Boolean,
     onSelect: () -> Unit,
     onToggleExpand: () -> Unit,
     onToggleVisible: () -> Unit,
     onToggleLock: () -> Unit,
-    onToggle3D: () -> Unit
+    onToggle3D: () -> Unit,
+    onToggleBlur: () -> Unit
 ) {
-    val labelColor = Color(layer.role.colorHex)
+    val barColor = softBarColor(layer.role)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(26.dp)
-            .background(if (selected) AeTheme.BlueSoft.copy(alpha = 0.25f) else rowBg)
+            .height(27.dp)
+            .background(if (selected) Color(0xFF282834) else rowBg)
             .clickable(onClick = onSelect)
     ) {
-        // Left header
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.width(leftWidth).fillMaxHeight().padding(horizontal = 6.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.width(leftWidth).fillMaxHeight().padding(horizontal = 8.dp)
         ) {
-            Text("$index", color = AeTheme.TextDim, fontSize = 8.5.sp, fontFamily = FontFamily.Monospace, modifier = Modifier.width(12.dp))
+            Box(Modifier.size(7.dp).clip(CircleShape).background(barColor))
             Box(Modifier.clickable(onClick = onToggleVisible).padding(2.dp)) {
-                AeGlyph(AeGlyphKind.EYE, if (layer.switches.visible) AeTheme.TextPrimary else AeTheme.TextDim, 11.dp)
+                AeGlyph(AeGlyphKind.EYE, if (layer.switches.visible) AeTheme.TextSecondary else AeTheme.TextDim, 11.dp)
             }
             Box(Modifier.clickable(onClick = onToggleLock).padding(2.dp)) {
                 AeGlyph(if (layer.switches.locked) AeGlyphKind.LOCK else AeGlyphKind.UNLOCK, if (layer.switches.locked) AeTheme.Warning else AeTheme.TextDim, 10.dp)
             }
             Box(Modifier.clickable(onClick = onToggle3D).padding(2.dp)) {
-                AeGlyph(AeGlyphKind.CUBE_3D, if (layer.switches.is3D) AeTheme.Violet else AeTheme.TextDim, 10.dp)
+                AeGlyph(AeGlyphKind.CUBE_3D, if (layer.switches.is3D) AeTheme.BlueTimecode else AeTheme.TextDim, 10.dp)
             }
-            // AE square label swatch
-            Box(Modifier.size(8.dp).clip(RoundedCornerShape(1.5.dp)).background(labelColor))
             Box(Modifier.clickable(onClick = onToggleExpand).padding(2.dp)) {
                 AeGlyph(if (layer.expanded) AeGlyphKind.CHEVRON_DOWN else AeGlyphKind.CHEVRON_RIGHT, AeTheme.TextSecondary, 10.dp)
             }
             Text(
                 layer.name,
                 color = if (selected) Color.White else AeTheme.TextPrimary,
-                fontSize = 10.sp,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                fontSize = 10.5.sp,
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
+            if (!compact) {
+                Box(Modifier.clickable(onClick = onToggleBlur).padding(2.dp)) {
+                    AeGlyph(AeGlyphKind.MOTION_BLUR, if (layer.switches.motionBlur) AeTheme.BlueTimecode else AeTheme.TextDim, 12.dp)
+                }
+            }
         }
 
         Box(Modifier.width(AeTheme.Hairline).fillMaxHeight().background(AeTheme.BorderSubtle))
 
-        // Right layer bar
         Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
             val s = (layer.startSec / durationSec).toFloat().coerceIn(0f, 1f)
-            val e = (layer.endSec / durationSec).toFloat().coerceIn(s + 0.02f, 1f)
+            val e = (layer.endSec / durationSec).toFloat().coerceIn(s + 0.03f, 1f)
             Box(
                 modifier = Modifier
                     .fillMaxWidth(e - s)
                     .fillMaxHeight()
                     .padding(vertical = 4.dp, horizontal = 2.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(labelColor.copy(alpha = if (selected) 0.58f else 0.34f))
-                    .border(0.75.dp, labelColor.copy(alpha = 0.85f), RoundedCornerShape(3.dp))
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(barColor.copy(alpha = if (selected) 0.90f else 0.72f))
             )
-            // Playhead vertical line
             Canvas(Modifier.fillMaxSize()) {
                 val phX = (playheadSec / durationSec).toFloat().coerceIn(0f, 1f) * size.width
-                drawLine(AeTheme.BlueTimecode.copy(alpha = 0.5f), Offset(phX, 0f), Offset(phX, size.height), strokeWidth = 1.2f)
+                drawLine(AeTheme.BlueTimecode.copy(alpha = 0.65f), Offset(phX, 0f), Offset(phX, size.height), strokeWidth = 1.4f)
             }
         }
     }
@@ -353,49 +389,86 @@ private fun AeLayerRow(
 
 @Composable
 private fun AePropertyRow(
-    layer: CompLayer,
     prop: PropId,
     value: Double,
-    keys: List<com.motionpro.model.PropertyKeyframe>,
+    keys: List<PropertyKeyframe>,
+    hasKeyAtPlayhead: Boolean,
     selected: Boolean,
     selectedKeyId: String?,
-    leftWidth: androidx.compose.ui.unit.Dp,
+    leftWidth: Dp,
     durationSec: Double,
     playheadSec: Double,
+    compact: Boolean,
     onSelectProp: () -> Unit,
     onToggleStopwatch: () -> Unit,
+    onPrevKey: () -> Unit,
+    onToggleKey: () -> Unit,
+    onNextKey: () -> Unit,
+    onScrubValue: (Double) -> Unit,
     onSelectKey: (String) -> Unit,
     onMoveKey: (String, Double) -> Unit
 ) {
-    var laneWidthPx by remember { mutableFloatStateOf(320f) }
+    var laneWidthPx by remember { mutableFloatStateOf(360f) }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(23.dp)
-            .background(if (selected) AeTheme.VioletSoft.copy(alpha = 0.45f) else AeTheme.BgPanelDeep)
+            .height(25.dp)
+            .background(if (selected) Color(0xFF232533) else AeTheme.BgPanelDeep)
             .clickable(onClick = onSelectProp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
-            modifier = Modifier.width(leftWidth).fillMaxHeight().padding(start = 26.dp, end = 6.dp)
+            modifier = Modifier.width(leftWidth).fillMaxHeight().padding(start = 24.dp, end = 6.dp)
         ) {
+            // Stopwatch
             Box(Modifier.clickable(onClick = onToggleStopwatch).padding(2.dp)) {
                 AeGlyph(AeGlyphKind.STOPWATCH, if (keys.isNotEmpty()) AeTheme.StopwatchActive else AeTheme.TextDim, 11.dp)
             }
             Text(
                 prop.label,
                 color = if (selected) AeTheme.TextPrimary else AeTheme.TextSecondary,
-                fontSize = 9.5.sp,
+                fontSize = 9.8.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
+            // Scrubbable AE blue hot-text numeric value
             Text(
                 "%.1f%s".format(value, prop.unit),
-                style = AeTheme.HotText
+                style = AeTheme.HotText,
+                modifier = Modifier
+                    .pointerInput(prop) {
+                        detectHorizontalDragGestures { change, dragPx ->
+                            change.consume()
+                            onScrubValue(dragPx * prop.step * 0.25)
+                        }
+                    }
+                    .padding(horizontal = 3.dp)
             )
+            // Dedicated AE Keyframe Navigator & Add/Remove Diamond (< ◆ >)
+            if (!compact) {
+                Box(Modifier.clickable(onClick = onPrevKey).padding(2.dp)) {
+                    Text("‹", color = AeTheme.TextMuted, fontSize = 11.sp)
+                }
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.size(16.dp).clickable(onClick = onToggleKey)
+            ) {
+                AeKeyframeIcon(
+                    interp = KeyframeInterp.LINEAR,
+                    selected = hasKeyAtPlayhead,
+                    filled = hasKeyAtPlayhead,
+                    size = 9.dp
+                )
+            }
+            if (!compact) {
+                Box(Modifier.clickable(onClick = onNextKey).padding(2.dp)) {
+                    Text("›", color = AeTheme.TextMuted, fontSize = 11.sp)
+                }
+            }
         }
 
         Box(Modifier.width(AeTheme.Hairline).fillMaxHeight().background(AeTheme.BorderSubtle))
@@ -406,15 +479,14 @@ private fun AePropertyRow(
                 .fillMaxHeight()
                 .onSizeChanged { laneWidthPx = it.width.toFloat().coerceAtLeast(1f) }
         ) {
-            // Connecting subtle line between first & last keyframe
             Canvas(Modifier.fillMaxSize()) {
                 if (keys.size >= 2) {
                     val x0 = (keys.first().timeSec / durationSec).toFloat().coerceIn(0f, 1f) * size.width
                     val x1 = (keys.last().timeSec / durationSec).toFloat().coerceIn(0f, 1f) * size.width
-                    drawLine(AeTheme.Violet.copy(alpha = 0.25f), Offset(x0, size.height * 0.5f), Offset(x1, size.height * 0.5f), strokeWidth = 1.5f)
+                    drawLine(AeTheme.BlueTimecode.copy(alpha = 0.65f), Offset(x0, size.height * 0.5f), Offset(x1, size.height * 0.5f), strokeWidth = 1.6f)
                 }
                 val phX = (playheadSec / durationSec).toFloat().coerceIn(0f, 1f) * size.width
-                drawLine(AeTheme.BlueTimecode.copy(alpha = 0.45f), Offset(phX, 0f), Offset(phX, size.height), strokeWidth = 1.2f)
+                drawLine(AeTheme.BlueTimecode.copy(alpha = 0.5f), Offset(phX, 0f), Offset(phX, size.height), strokeWidth = 1.2f)
             }
 
             keys.forEach { kf ->
@@ -422,23 +494,44 @@ private fun AePropertyRow(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .offset {
-                            IntOffset((frac * laneWidthPx - 10f).roundToInt(), 3)
-                        }
+                        .offset { IntOffset((frac * laneWidthPx - 10f).roundToInt(), 3) }
                         .size(18.dp)
                         .clickable { onSelectKey(kf.id) }
                         .pointerInput(kf.id, durationSec, laneWidthPx) {
                             detectHorizontalDragGestures { change, dragPx ->
                                 change.consume()
-                                val deltaSec = (dragPx / laneWidthPx) * durationSec
-                                onMoveKey(kf.id, kf.timeSec + deltaSec)
+                                onMoveKey(kf.id, kf.timeSec + (dragPx / laneWidthPx) * durationSec)
                             }
                         }
                 ) {
-                    AeKeyframeIcon(interp = kf.interp, selected = kf.id == selectedKeyId, size = 10.dp)
+                    AeKeyframeIcon(interp = kf.interp, selected = kf.id == selectedKeyId, size = 9.5.dp)
                 }
             }
         }
     }
-    Box(Modifier.fillMaxWidth().height(AeTheme.Hairline).background(Color(0x14FFFFFF)))
+    Box(Modifier.fillMaxWidth().height(AeTheme.Hairline).background(Color(0x12FFFFFF)))
+}
+
+@Composable
+private fun TimelineMiniIcon(kind: AeGlyphKind, tint: Color = AeTheme.TextSecondary, onClick: () -> Unit) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier.size(20.dp).clip(RoundedCornerShape(3.dp)).clickable(onClick = onClick)
+    ) {
+        AeGlyph(kind, tint, 11.dp)
+    }
+}
+
+@Composable
+private fun AeTextAction(label: String, onClick: () -> Unit) {
+    Text(
+        label,
+        color = AeTheme.TextSecondary,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Medium,
+        modifier = Modifier
+            .clip(RoundedCornerShape(3.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 5.dp, vertical = 2.dp)
+    )
 }

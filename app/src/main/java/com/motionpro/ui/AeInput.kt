@@ -1,27 +1,27 @@
 package com.motionpro.ui
 
-/** After Effects top toolbar tools. */
-enum class AeTool(val hotkey: String, val label: String, val hint: String) {
-    SELECT("V", "Selection", "Select and drag keyframes or layers"),
-    HAND("H", "Hand", "Pan timeline horizontally"),
-    ROTATE("W", "Rotation", "Adjust rotation property"),
-    CAMERA_ORBIT("C", "Unified Camera", "Drag directly on Composition Viewer to orbit 3D camera"),
-    ANCHOR("Y", "Pan Behind", "Anchor point & pivot guide"),
-    GRAPH("F", "Graph Editor", "Toggle interactive cubic-bezier curve editor")
+/** After Effects left vertical tool rail. */
+enum class AeTool(val hotkey: String, val label: String) {
+    SELECT("V", "Selection"),
+    HAND("H", "Hand"),
+    ZOOM("Z", "Zoom"),
+    ROTATE("W", "Rotation"),
+    CAMERA_ORBIT("C", "Camera"),
+    ANCHOR("Y", "Anchor"),
+    GRAPH("F", "Graph")
 }
 
-/** After Effects workspace presets. */
 enum class AeWorkspace(val label: String, val shortcut: String) {
-    STANDARD("Standard", "Alt+1"),
-    EFFECTS("Effects", "Alt+2"),
+    STANDARD("Edit", "Alt+1"),
+    EFFECTS("FX", "Alt+2"),
     GRAPH("Graph", "Alt+3"),
-    BRIDGE("EditPro", "Ctrl+E")
+    BRIDGE("Export", "Ctrl+E")
 }
 
 enum class AePanel {
-    PRESETS,
+    PROJECT,
     VIEWER,
-    PROPERTIES,
+    INSPECTOR,
     TIMELINE
 }
 
@@ -34,6 +34,8 @@ sealed interface AeCommand {
     data object GoToEnd : AeCommand
     data object PrevKeyframe : AeCommand
     data object NextKeyframe : AeCommand
+    data object AddKeyframeAtPlayhead : AeCommand
+    data object DeleteSelectedKeyframe : AeCommand
     data object SetWorkAreaStart : AeCommand
     data object SetWorkAreaEnd : AeCommand
     data object ApplyEasyEase : AeCommand
@@ -51,10 +53,7 @@ sealed interface AeCommand {
     data object ZoomOut : AeCommand
 }
 
-/**
- * Pure-Kotlin Adobe After Effects keyboard shortcut mapper (100% JVM unit-testable).
- * Blocks single-key hotkeys while a text input has focus so typing never triggers playback or edits.
- */
+/** Pure-Kotlin After Effects shortcut mapper. */
 fun mapAeShortcut(
     key: String,
     ctrl: Boolean = false,
@@ -92,6 +91,7 @@ fun mapAeShortcut(
         k == " " || k == "space" -> AeCommand.TogglePlay
         k == "v" -> AeCommand.SelectTool(AeTool.SELECT)
         k == "h" -> AeCommand.SelectTool(AeTool.HAND)
+        k == "z" -> AeCommand.SelectTool(AeTool.ZOOM)
         k == "w" -> AeCommand.SelectTool(AeTool.ROTATE)
         k == "c" -> AeCommand.SelectTool(AeTool.CAMERA_ORBIT)
         k == "y" -> AeCommand.SelectTool(AeTool.ANCHOR)
@@ -99,6 +99,8 @@ fun mapAeShortcut(
         k == "u" -> AeCommand.ToggleAnimatedOnly
         k == "j" -> AeCommand.PrevKeyframe
         k == "k" -> AeCommand.NextKeyframe
+        k == "a" -> AeCommand.AddKeyframeAtPlayhead
+        k == "delete" || k == "backspace" -> AeCommand.DeleteSelectedKeyframe
         k == "b" -> AeCommand.SetWorkAreaStart
         k == "n" -> AeCommand.SetWorkAreaEnd
         k == "home" -> AeCommand.GoToStart

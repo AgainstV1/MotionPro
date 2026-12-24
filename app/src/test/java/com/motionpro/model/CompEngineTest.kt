@@ -66,4 +66,25 @@ class CompEngineTest {
         assertEquals(orig.primitive, decoded?.primitive)
         assertEquals(orig.layers.size, decoded?.layers?.size)
     }
+
+    @Test
+    fun toggleKeyframeReverseInterpAndMotionPath() {
+        var c = TemplateLibrary.whipPan()
+        val layerId = c.layers.first().id
+        assertTrue(CompEngine.sampleMotionPath(c).size >= 5)
+        assertTrue(CompEngine.motionPathKnots(c).size >= 2)
+
+        c = CompEngine.toggleKeyframeAt(c, layerId, PropId.SCALE, 0.2)
+        val k1 = c.layers.first().properties[PropId.SCALE]!!.first()
+        c = CompEngine.setKeyframeInterp(c, layerId, PropId.SCALE, k1.id, KeyframeInterp.HOLD)
+        assertEquals(KeyframeInterp.HOLD, c.layers.first().properties[PropId.SCALE]!!.first().interp)
+
+        // Toggling again at the exact same timestamp removes the keyframe
+        c = CompEngine.toggleKeyframeAt(c, layerId, PropId.SCALE, 0.2)
+        assertTrue(c.layers.first().properties[PropId.SCALE].orEmpty().isEmpty())
+
+        val rev = CompEngine.reverseKeyframes(c, layerId, PropId.POS_X)
+        val revKeys = rev.layers.first().properties[PropId.POS_X]!!
+        assertEquals(-100.0, revKeys.first().value, 1e-2)
+    }
 }

@@ -3,6 +3,7 @@ package com.motionpro.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,6 +35,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -41,9 +43,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.motionpro.model.CompEngine
-import com.motionpro.model.Composition
 import com.motionpro.model.EasePresets
 import com.motionpro.model.ExportTarget
+import com.motionpro.model.KeyframeInterp
 import com.motionpro.model.PresetAnchor
 import com.motionpro.model.Primitive
 import com.motionpro.model.PropId
@@ -64,83 +66,88 @@ fun AePanelFrame(
     content: @Composable () -> Unit
 ) {
     val shape = RoundedCornerShape(AeTheme.RadiusPanel)
-    val borderColor = if (focused) AeTheme.BlueBright.copy(alpha = 0.72f) else AeTheme.BorderHairline
+    val borderColor = if (focused) AeTheme.BorderStrong else AeTheme.Border
     Column(
         modifier = modifier
             .clip(shape)
             .background(AeTheme.BgPanel)
-            .border(if (focused) 1.25.dp else AeTheme.Hairline, borderColor, shape)
+            .border(AeTheme.Hairline, borderColor, shape)
             .clickable(onClick = onFocus)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(27.dp)
+                .height(30.dp)
                 .background(AeTheme.BgPanelHeader)
-                .padding(horizontal = 6.dp)
+                .padding(horizontal = 8.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState())
             ) {
                 tabs.forEachIndexed { idx, title ->
                     val active = idx == selectedTab
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(topStart = AeTheme.RadiusControl, topEnd = AeTheme.RadiusControl))
-                            .background(if (active) AeTheme.BgPanel else Color.Transparent)
-                            .clickable { onFocus(); onSelectTab(idx) }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.clickable { onFocus(); onSelectTab(idx) }.padding(vertical = 3.dp)
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(title, style = if (active) AeTheme.PanelTabActive else AeTheme.PanelTabInactive, maxLines = 1)
-                            if (active && focused) {
-                                Spacer(Modifier.height(1.dp))
-                                Box(Modifier.width(20.dp).height(1.5.dp).clip(RoundedCornerShape(1.dp)).background(AeTheme.BlueBright))
-                            }
+                        Text(title, style = if (active) AeTheme.PanelTabActive else AeTheme.PanelTabInactive, maxLines = 1)
+                        if (active && focused) {
+                            Spacer(Modifier.height(2.dp))
+                            Box(Modifier.width(18.dp).height(1.5.dp).background(AeTheme.Blue))
                         }
                     }
                 }
             }
             if (trailing != null) trailing()
         }
-        Box(Modifier.fillMaxWidth().height(AeTheme.Hairline).background(AeTheme.BorderHairline))
+        Box(Modifier.fillMaxWidth().height(AeTheme.Hairline).background(AeTheme.BorderSubtle))
         Box(Modifier.weight(1f).fillMaxWidth()) { content() }
     }
 }
 
+/** Calm vertical left tool rail modeled directly after the reference AE screenshot. */
 @Composable
-fun AeSmallChip(
-    label: String,
-    active: Boolean,
-    accent: Color = AeTheme.BlueBright,
-    onClick: () -> Unit
+fun AeToolRail(
+    activeTool: AeTool,
+    onSelectTool: (AeTool) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Box(
-        modifier = Modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(if (active) accent.copy(alpha = 0.22f) else AeTheme.BgControl)
-            .border(0.75.dp, if (active) accent else AeTheme.BorderSubtle, RoundedCornerShape(4.dp))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 7.dp, vertical = 3.dp)
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = modifier
+            .width(36.dp)
+            .fillMaxHeight()
+            .background(AeTheme.BgWindowChrome)
+            .padding(vertical = 8.dp)
     ) {
-        Text(label, color = if (active) Color.White else AeTheme.TextSecondary, fontSize = 9.5.sp, fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal, maxLines = 1)
+        AeTool.entries.forEach { tool ->
+            val active = tool == activeTool
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(if (active) AeTheme.BlueSoft else Color.Transparent)
+                    .clickable { onSelectTool(tool) }
+            ) {
+                AeToolGlyph(tool, if (active) AeTheme.BlueBright else AeTheme.TextSecondary, 15.dp)
+            }
+        }
     }
 }
 
 @Composable
-fun AeTopToolbar(
+fun AeTopBar(
     compName: String,
-    activeTool: AeTool,
     workspace: AeWorkspace,
     canUndo: Boolean,
     canRedo: Boolean,
-    editProReady: Boolean,
     compact: Boolean,
     onHome: () -> Unit,
-    onSelectTool: (AeTool) -> Unit,
     onSelectWorkspace: (AeWorkspace) -> Unit,
     onUndo: () -> Unit,
     onRedo: () -> Unit,
@@ -150,115 +157,95 @@ fun AeTopToolbar(
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier
             .fillMaxWidth()
             .height(38.dp)
             .background(AeTheme.BgWindowChrome)
-            .padding(horizontal = 8.dp)
+            .padding(horizontal = 10.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
             modifier = Modifier.clickable(onClick = onHome)
         ) {
-            MoLogoBadge(size = 22.dp)
+            MoLogoBadge(size = 20.dp)
             if (!compact) {
-                Text("MotionPro", color = AeTheme.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-                Text("·", color = AeTheme.TextDim, fontSize = 12.sp)
-                Text(compName, color = AeTheme.Violet, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("MotionPro", color = AeTheme.TextPrimary, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                Text("/", color = AeTheme.TextDim, fontSize = 11.sp)
+                Text(compName, color = AeTheme.TextSecondary, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
 
+        Spacer(Modifier.weight(1f))
+
         if (!compact) {
-            Box(Modifier.width(AeTheme.Hairline).height(18.dp).background(AeTheme.Border))
-            // Classic AE horizontal tool strip
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                AeTool.entries.forEach { tool ->
-                    val sel = tool == activeTool
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(25.dp)
-                            .clip(RoundedCornerShape(4.dp))
-                            .background(if (sel) AeTheme.Blue else Color.Transparent)
-                            .clickable { onSelectTool(tool) }
-                    ) {
-                        AeToolGlyph(tool, if (sel) Color.White else AeTheme.TextSecondary, 13.dp)
-                    }
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            // Workspace pills
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                 AeWorkspace.entries.forEach { ws ->
                     val active = ws == workspace
-                    Box(
+                    Text(
+                        ws.label,
+                        color = if (active) AeTheme.TextPrimary else AeTheme.TextMuted,
+                        fontSize = 10.5.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
-                            .background(if (active) AeTheme.VioletSoft else Color.Transparent)
+                            .background(if (active) AeTheme.BgControl else Color.Transparent)
                             .clickable { onSelectWorkspace(ws) }
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        Text(
-                            ws.label,
-                            color = if (active) AeTheme.VioletBright else AeTheme.TextMuted,
-                            fontSize = 10.5.sp,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal
-                        )
-                    }
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                    )
                 }
             }
-        } else {
-            Spacer(Modifier.weight(1f))
+            Box(Modifier.width(AeTheme.Hairline).height(16.dp).background(AeTheme.Border))
         }
 
-        // Undo / Redo / Save / Help
-        AeIconBtn(AeGlyphKind.UNDO, enabled = canUndo, onClick = onUndo)
-        AeIconBtn(AeGlyphKind.REDO, enabled = canRedo, onClick = onRedo)
+        TopIcon(AeGlyphKind.UNDO, enabled = canUndo, onClick = onUndo)
+        TopIcon(AeGlyphKind.REDO, enabled = canRedo, onClick = onRedo)
         if (!compact) {
-            AeIconBtn(AeGlyphKind.SAVE, enabled = true, onClick = onSave)
-            AeIconBtn(AeGlyphKind.HELP, enabled = true, onClick = onHelp)
+            TopIcon(AeGlyphKind.SAVE, enabled = true, onClick = onSave)
+            TopIcon(AeGlyphKind.HELP, enabled = true, onClick = onHelp)
         }
 
-        // One-tap Send to EditPro pill
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
             modifier = Modifier
                 .clip(RoundedCornerShape(AeTheme.RadiusPill))
-                .background(if (editProReady) AeTheme.Blue else AeTheme.VioletDeep)
+                .background(AeTheme.Blue)
                 .clickable(onClick = onSendToEditPro)
-                .padding(horizontal = 10.dp, vertical = 5.dp)
+                .padding(horizontal = 11.dp, vertical = 5.dp)
         ) {
-            AeGlyph(AeGlyphKind.SEND, Color.White, 11.dp)
-            Text(
-                if (compact) "EditPro" else "Send to EditPro",
-                color = Color.White,
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1
-            )
+            AeGlyph(AeGlyphKind.SEND, Color.White, 10.dp)
+            Text(if (compact) "Send" else "Send to EditPro", color = Color.White, fontSize = 10.5.sp, fontWeight = FontWeight.SemiBold)
         }
     }
-    Box(Modifier.fillMaxWidth().height(AeTheme.Hairline).background(AeTheme.BorderHairline))
+    Box(Modifier.fillMaxWidth().height(AeTheme.Hairline).background(AeTheme.BorderSubtle))
 }
 
 @Composable
-private fun AeIconBtn(kind: AeGlyphKind, enabled: Boolean, onClick: () -> Unit) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(24.dp)
-            .clip(RoundedCornerShape(4.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-    ) {
+private fun TopIcon(kind: AeGlyphKind, enabled: Boolean, onClick: () -> Unit) {
+    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(24.dp).clip(RoundedCornerShape(4.dp)).clickable(enabled = enabled, onClick = onClick)) {
         AeGlyph(kind, if (enabled) AeTheme.TextSecondary else AeTheme.TextDim, 13.dp)
     }
 }
 
 @Composable
-fun AePresetsPanel(
+fun AeSmallChip(label: String, active: Boolean, accent: Color = AeTheme.Blue, onClick: () -> Unit) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(if (active) AeTheme.BlueSoft else AeTheme.BgControl)
+            .border(0.75.dp, if (active) accent else Color.Transparent, RoundedCornerShape(4.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 7.dp, vertical = 3.dp)
+    ) {
+        Text(label, color = if (active) AeTheme.TextPrimary else AeTheme.TextSecondary, fontSize = 9.5.sp, fontWeight = if (active) FontWeight.Medium else FontWeight.Normal, maxLines = 1)
+    }
+}
+
+/** Left Project & Effects panel — calm list with matte grey silver-outlined cards and zero commentary. */
+@Composable
+fun AeProjectPresetsPanel(
     state: MotionUiState,
     vm: CompViewModel,
     onNewComp: () -> Unit,
@@ -271,27 +258,48 @@ fun AePresetsPanel(
     val categories = listOf("All", "Popular FX", "3D Transitions", "Keyframe Presets", "Color Looks", "Custom")
     val all = remember(state.savedComps) { state.savedComps + TemplateLibrary.STARTERS }
     val filtered = all.filter { c ->
-        val catOk = category == "All" || (category == "Custom" && c.isCustom) || c.category == category
-        val searchOk = search.isBlank() || c.name.contains(search, true) || c.category.contains(search, true)
-        catOk && searchOk
+        (category == "All" || (category == "Custom" && c.isCustom) || c.category == category) &&
+            (search.isBlank() || c.name.contains(search, true))
     }
 
-    Column(modifier = Modifier.fillMaxSize().padding(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        // Search box
+    Column(modifier = Modifier.fillMaxSize().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Active composition mini header (modeled directly on reference screenshot)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(AeTheme.CardGrey)
+                    .border(1.dp, AeTheme.SilverOutlineSubtle, RoundedCornerShape(5.dp))
+            ) {
+                EffectWireframeGlyph(state.comp.target, AeTheme.SilverIcon, 22.dp)
+            }
+            Column(Modifier.weight(1f)) {
+                Text(state.comp.name, color = AeTheme.TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("${state.comp.width} × ${state.comp.height}", color = AeTheme.TextMuted, fontSize = 9.5.sp, fontFamily = FontFamily.Monospace)
+                Text("${CompEngine.formatSmpte(state.comp.durationSec, state.comp.fps)}  ${state.comp.fps} fps", color = AeTheme.TextDim, fontSize = 9.sp, fontFamily = FontFamily.Monospace)
+            }
+        }
+
+        // Clean search bar
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(26.dp)
-                .clip(RoundedCornerShape(AeTheme.RadiusControl))
+                .height(27.dp)
+                .clip(RoundedCornerShape(5.dp))
                 .background(AeTheme.BgInput)
-                .border(AeTheme.Hairline, AeTheme.Border, RoundedCornerShape(AeTheme.RadiusControl))
-                .padding(horizontal = 7.dp)
+                .padding(horizontal = 8.dp)
         ) {
-            AeGlyph(AeGlyphKind.SEARCH, AeTheme.TextMuted, 10.dp)
-            Spacer(Modifier.width(5.dp))
+            AeGlyph(AeGlyphKind.SEARCH, AeTheme.TextMuted, 11.dp)
+            Spacer(Modifier.width(6.dp))
             Box(Modifier.weight(1f)) {
-                if (search.isEmpty()) Text("Search Effects & Presets…", color = AeTheme.TextDim, fontSize = 10.sp)
+                if (search.isEmpty()) Text("Search", color = AeTheme.TextDim, fontSize = 10.sp)
                 BasicTextField(
                     value = search,
                     onValueChange = { search = it },
@@ -303,56 +311,39 @@ fun AePresetsPanel(
             }
         }
 
-        // Quick Create / Import JSON action row (makes clear user & agents can create new FX!)
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
-            AeActionMini("+ New", AeTheme.Violet, Modifier.weight(1f), onNewComp)
-            AeActionMini("Import JSON", AeTheme.BlueBright, Modifier.weight(1f), onImportJson)
-            AeActionMini("Paste JSON", AeTheme.TextSecondary, Modifier.weight(1f), onPasteJson)
+        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+            NeutralButton("+ New", Modifier.weight(1f), onNewComp)
+            NeutralButton("Import", Modifier.weight(1f), onImportJson)
+            NeutralButton("Paste", Modifier.weight(1f), onPasteJson)
         }
 
-        // Category pills
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-        ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
             categories.forEach { cat ->
-                AeSmallChip(cat, active = category == cat, accent = AeTheme.Violet) { category = cat }
+                AeSmallChip(cat, active = category == cat) { category = cat }
             }
         }
 
-        Column(
-            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
+        Column(modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(5.dp)) {
             filtered.forEach { item ->
                 val active = item.id == state.comp.id
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(9.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(if (active) AeTheme.VioletSoft else AeTheme.BgPanelElevated)
-                        .border(0.75.dp, if (active) AeTheme.Violet else Color.Transparent, RoundedCornerShape(4.dp))
+                        .clip(RoundedCornerShape(5.dp))
+                        .background(if (active) AeTheme.BgControl else AeTheme.CardGrey)
+                        .border(1.dp, if (active) AeTheme.Blue else AeTheme.SilverOutlineSubtle, RoundedCornerShape(5.dp))
                         .clickable { vm.openComp(item) }
                         .padding(horizontal = 8.dp, vertical = 6.dp)
                 ) {
-                    Box(
-                        Modifier.size(8.dp).clip(RoundedCornerShape(2.dp)).background(
-                            when (item.target) {
-                                ExportTarget.EDITPRO_EFFECT_3D -> AeTheme.Violet
-                                ExportTarget.EDITPRO_TRANSITION_2D -> AeTheme.BlueTimecode
-                                ExportTarget.EDITPRO_PRESET -> AeTheme.RamGreen
-                                ExportTarget.EDITPRO_LOOK -> AeTheme.Warning
-                            }
-                        )
-                    )
+                    EffectWireframeGlyph(item.target, if (active) Color.White else AeTheme.SilverIcon, 18.dp)
                     Column(Modifier.weight(1f)) {
                         Text(item.name, color = AeTheme.TextPrimary, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("${item.target.shortLabel} · %.2fs".format(item.durationSec), color = AeTheme.TextMuted, fontSize = 8.5.sp)
                     }
                     if (item.isCustom) {
-                        Box(Modifier.clickable { vm.deleteSavedComp(item.id) }.padding(3.dp)) {
+                        Box(Modifier.clickable { vm.deleteSavedComp(item.id) }.padding(2.dp)) {
                             AeGlyph(AeGlyphKind.TRASH, AeTheme.TextMuted, 11.dp)
                         }
                     }
@@ -362,292 +353,262 @@ fun AePresetsPanel(
     }
 }
 
+/** Right Inspector Dock modeled on reference: clean Align & Transform matrix + collapsible AE drawers. */
 @Composable
-private fun AeActionMini(label: String, tint: Color, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .clip(RoundedCornerShape(4.dp))
-            .background(AeTheme.BgControl)
-            .border(0.75.dp, tint.copy(alpha = 0.45f), RoundedCornerShape(4.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 4.dp)
-    ) {
-        Text(label, color = tint, fontSize = 9.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-    }
-}
-
-@Composable
-fun AePropertiesPanel(
+fun AeInspectorPanel(
     state: MotionUiState,
     vm: CompViewModel,
     onImportClipA: () -> Unit,
     onImportClipB: () -> Unit,
+    onExportSaveJson: () -> Unit,
     onTextFocusChanged: (Boolean) -> Unit
 ) {
     val comp = state.comp
     val activeLayer = comp.layers.firstOrNull { it.id == state.selectedLayerId } ?: comp.layers.firstOrNull()
+    val posX = CompEngine.evalProp(comp, PropId.POS_X, state.playheadSec)
+    val posY = CompEngine.evalProp(comp, PropId.POS_Y, state.playheadSec)
+    val scale = CompEngine.evalProp(comp, PropId.SCALE, state.playheadSec)
+    val rot = CompEngine.evalProp(comp, PropId.ROTATION, state.playheadSec)
 
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(9.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        // Comp Name
-        SectionHeader("COMPOSITION")
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(4.dp)).background(AeTheme.BgInput).border(AeTheme.Hairline, AeTheme.Border, RoundedCornerShape(4.dp)).padding(horizontal = 7.dp, vertical = 5.dp)
-        ) {
+    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        // Top Transform + 3×3 Align Matrix (directly inspired by reference screenshot!)
+        Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HotValueCell("x", "%.1f%%".format(posX), Modifier.weight(1f)) { d ->
+                            activeLayer?.let { vm.setPropertyAtPlayhead(it.id, PropId.POS_X, posX + d * 0.4, addKey = false) }
+                        }
+                        HotValueCell("y", "%.1f%%".format(posY), Modifier.weight(1f)) { d ->
+                            activeLayer?.let { vm.setPropertyAtPlayhead(it.id, PropId.POS_Y, posY + d * 0.4, addKey = false) }
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HotValueCell("scale", "%.0f%%".format(scale), Modifier.weight(1f)) { d ->
+                            activeLayer?.let { vm.setPropertyAtPlayhead(it.id, PropId.SCALE, scale + d * 0.6, addKey = false) }
+                        }
+                        HotValueCell("rot", "%.1f°".format(rot), Modifier.weight(1f)) { d ->
+                            activeLayer?.let { vm.setPropertyAtPlayhead(it.id, PropId.ROTATION, rot + d * 0.6, addKey = false) }
+                        }
+                    }
+                }
+                // 3×3 Anchor Align Grid
+                AnchorAlignGrid(onAlign = vm::alignLayerPosition)
+            }
+
+            // Quick Keyframe action strip
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
+                NeutralButton("+ Key ◆", Modifier.weight(1f)) { vm.toggleKeyframeAtPlayhead() }
+                NeutralButton("◇ Lin", Modifier.weight(1f)) { vm.setKeyframeInterp(KeyframeInterp.LINEAR) }
+                NeutralButton("⧗ Ease", Modifier.weight(1f)) { vm.setKeyframeInterp(KeyframeInterp.BEZIER) }
+                NeutralButton("Reset", Modifier.weight(1f)) { vm.resetActiveTransform() }
+            }
+        }
+
+        // Collapsible AE-style accordion drawers (clean, zero clutter!)
+        AeAccordionDrawer("Composition", defaultOpen = true) {
             BasicTextField(
                 value = comp.name,
                 onValueChange = vm::renameComp,
                 singleLine = true,
-                textStyle = TextStyle(color = AeTheme.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.Medium),
+                textStyle = TextStyle(color = AeTheme.TextPrimary, fontSize = 11.sp),
                 cursorBrush = SolidColor(AeTheme.BlueBright),
-                modifier = Modifier.fillMaxWidth().onFocusChanged { onTextFocusChanged(it.isFocused) }
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(AeTheme.BgInput)
+                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                    .onFocusChanged { onTextFocusChanged(it.isFocused) }
             )
-        }
-
-        AeSliderRow("Duration", comp.durationSec, 0.15, 5.0, "s") { vm.setDuration(it) }
-
-        // Target Format selector
-        SectionHeader("EXPORT MODE")
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-            ExportTarget.entries.forEach { t ->
-                AeSmallChip(t.shortLabel, active = comp.target == t, accent = AeTheme.Violet) { vm.setTarget(t) }
+            AeSliderRow("Duration", comp.durationSec, 0.15, 5.0, "s") { vm.setDuration(it) }
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                ExportTarget.entries.forEach { t ->
+                    AeSmallChip(t.shortLabel, active = comp.target == t) { vm.setTarget(t) }
+                }
             }
-        }
-
-        when (comp.target) {
-            ExportTarget.EDITPRO_EFFECT_3D -> {
-                SectionHeader("3D PRIMITIVE")
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                    Primitive.entries.forEach { p ->
-                        AeSmallChip(p.label, active = comp.primitive == p) { vm.setPrimitive(p) }
+            when (comp.target) {
+                ExportTarget.EDITPRO_EFFECT_3D -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        Primitive.entries.forEach { p -> AeSmallChip(p.label, active = comp.primitive == p) { vm.setPrimitive(p) } }
+                    }
+                    if (comp.primitive == Primitive.PAGE) AeSliderRow("Curl", comp.params["curl"] ?: 0.45, 0.05, 1.0, "") { vm.setParam("curl", it) }
+                    if (comp.primitive == Primitive.SHARDS) {
+                        AeSliderRow("Count", comp.params["count"] ?: 16.0, 4.0, 48.0, "") { vm.setParam("count", it) }
+                        AeSliderRow("Spread", comp.params["spread"] ?: 0.65, 0.1, 2.0, "") { vm.setParam("spread", it) }
+                    }
+                    if (comp.primitive == Primitive.FOLD) AeSliderRow("Angle", comp.params["angle"] ?: 100.0, 20.0, 180.0, "°") { vm.setParam("angle", it) }
+                }
+                ExportTarget.EDITPRO_TRANSITION_2D -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                        Transition2DKind.entries.forEach { k -> AeSmallChip(k.label, active = comp.transition2D == k) { vm.setTransition2D(k) } }
                     }
                 }
-                AeSliderRow("Start Yaw", comp.cameraStart.yawDeg, -180.0, 180.0, "°") {
-                    vm.orbitCamera(it - comp.cameraStart.yawDeg, 0.0)
-                }
-                if (comp.primitive == Primitive.PAGE) {
-                    AeSliderRow("Page Curl", comp.params["curl"] ?: 0.45, 0.05, 1.0, "") { vm.setParam("curl", it) }
-                }
-                if (comp.primitive == Primitive.SHARDS) {
-                    AeSliderRow("Shard Count", comp.params["count"] ?: 16.0, 4.0, 48.0, "") { vm.setParam("count", it) }
-                    AeSliderRow("Spread", comp.params["spread"] ?: 0.65, 0.1, 2.0, "") { vm.setParam("spread", it) }
-                }
-                if (comp.primitive == Primitive.FOLD) {
-                    AeSliderRow("Fold Angle", comp.params["angle"] ?: 100.0, 20.0, 180.0, "°") { vm.setParam("angle", it) }
-                }
-            }
-            ExportTarget.EDITPRO_TRANSITION_2D -> {
-                SectionHeader("2D MOTION KIND")
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-                    Transition2DKind.entries.forEach { k ->
-                        AeSmallChip(k.label, active = comp.transition2D == k) { vm.setTransition2D(k) }
+                ExportTarget.EDITPRO_PRESET -> {
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        PresetAnchor.entries.forEach { a -> AeSmallChip(a.label, active = comp.presetAnchor == a) { vm.setPresetAnchor(a) } }
                     }
                 }
+                ExportTarget.EDITPRO_LOOK -> Unit
             }
-            ExportTarget.EDITPRO_PRESET -> {
-                SectionHeader("CLIP ANCHOR")
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    PresetAnchor.entries.forEach { a ->
-                        AeSmallChip(a.label, active = comp.presetAnchor == a) { vm.setPresetAnchor(a) }
+        }
+
+        AeAccordionDrawer("Motion FX", defaultOpen = false) {
+            if (activeLayer != null) {
+                listOf(PropId.WHIP_BLUR, PropId.ZOOM_BLUR, PropId.RGB_SPLIT, PropId.GLITCH, PropId.FLASH_BLOOM).forEach { prop ->
+                    val cur = CompEngine.evalLayerProp(activeLayer, prop, state.playheadSec)
+                    AeSliderRow(prop.label, cur, prop.min, prop.max, "") { v ->
+                        vm.setPropertyAtPlayhead(activeLayer.id, prop, v, addKey = activeLayer.properties[prop].orEmpty().isNotEmpty())
+                        vm.setParam(CompEngine.fxParamKey(prop), v)
                     }
                 }
             }
-            ExportTarget.EDITPRO_LOOK -> Unit
         }
 
-        // Popular Motion FX Shaders (live OpenGL ES!)
-        SectionHeader("MOTION FX SHADERS")
-        if (activeLayer != null) {
-            val fxProps = listOf(PropId.WHIP_BLUR, PropId.ZOOM_BLUR, PropId.RGB_SPLIT, PropId.GLITCH, PropId.FLASH_BLOOM)
-            fxProps.forEach { prop ->
-                val cur = CompEngine.evalProp(comp, prop, state.playheadSec)
-                AeSliderRow(prop.label, cur, prop.min, prop.max, "") { v ->
-                    vm.setPropertyAtPlayhead(activeLayer.id, prop, v, addKey = false)
-                    vm.setParam(CompEngine.fxParamKey(prop), v)
+        AeAccordionDrawer("Color Grade", defaultOpen = false) {
+            if (activeLayer != null) {
+                listOf(PropId.BRIGHTNESS, PropId.CONTRAST, PropId.SATURATION, PropId.TEMPERATURE, PropId.VIGNETTE).forEach { prop ->
+                    val cur = CompEngine.evalLayerProp(activeLayer, prop, state.playheadSec)
+                    AeSliderRow(prop.label, cur, prop.min, prop.max, prop.unit) { v ->
+                        vm.setPropertyAtPlayhead(activeLayer.id, prop, v, addKey = activeLayer.properties[prop].orEmpty().isNotEmpty())
+                    }
                 }
             }
         }
 
-        // Color Grade Controls
-        SectionHeader("COLOR GRADE")
-        if (activeLayer != null) {
-            listOf(PropId.BRIGHTNESS, PropId.CONTRAST, PropId.SATURATION, PropId.TEMPERATURE, PropId.VIGNETTE).forEach { prop ->
-                val cur = CompEngine.evalProp(comp, prop, state.playheadSec)
-                AeSliderRow(prop.label, cur, prop.min, prop.max, prop.unit) { v ->
-                    vm.setPropertyAtPlayhead(activeLayer.id, prop, v, addKey = false)
+        AeAccordionDrawer("Easing", defaultOpen = false) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                EasePresets.ALL.forEach { preset ->
+                    AeSmallChip(preset.label, active = comp.globalCurve == preset.curve) { vm.applyEasePreset(preset) }
                 }
             }
         }
 
-        // Easing Quick Picks
-        SectionHeader("EASING CURVE")
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
-            EasePresets.ALL.forEach { preset ->
-                AeSmallChip(preset.label, active = comp.globalCurve == preset.curve, accent = AeTheme.Violet) {
-                    vm.applyEasePreset(preset)
-                }
+        AeAccordionDrawer("Media", defaultOpen = false) {
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                NeutralButton("Clip A", Modifier.weight(1f), onImportClipA)
+                NeutralButton("Clip B", Modifier.weight(1f), onImportClipB)
             }
         }
 
-        // Custom Preview Source Photos
-        SectionHeader("PREVIEW FOOTAGE")
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
-            AeActionMini("Load Clip A", AeTheme.BlueTimecode, Modifier.weight(1f), onImportClipA)
-            AeActionMini("Load Clip B", AeTheme.Violet, Modifier.weight(1f), onImportClipB)
+        AeAccordionDrawer("EditPro Bridge", defaultOpen = false) {
+            val valid = state.validation.isValid
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(7.dp).clip(RoundedCornerShape(4.dp)).background(if (valid) AeTheme.ValidGreen else AeTheme.Danger))
+                Text(
+                    if (valid) state.validation.format else state.validation.errors.firstOrNull().orEmpty(),
+                    color = if (valid) AeTheme.TextSecondary else AeTheme.Danger,
+                    fontSize = 9.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                NeutralButton("Send", Modifier.weight(1f)) { vm.sendToEditPro() }
+                NeutralButton("Preset", Modifier.weight(1f)) { vm.sendToEditPro(ExportTarget.EDITPRO_PRESET) }
+                NeutralButton("Save", Modifier.weight(1f), onExportSaveJson)
+                NeutralButton("Copy", Modifier.weight(1f)) { vm.copyExportJson() }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(AeTheme.BgInput)
+                    .padding(7.dp)
+            ) {
+                Text(state.exportJson, color = AeTheme.SilverIcon, fontSize = 8.sp, fontFamily = FontFamily.Monospace, lineHeight = 11.sp, maxLines = 14)
+            }
         }
     }
 }
 
 @Composable
-fun AeBridgePanel(
-    state: MotionUiState,
-    vm: CompViewModel,
-    onExportSaveJson: () -> Unit,
-    onImportJson: () -> Unit
-) {
-    val valid = state.validation.isValid
-    val editPro = state.editProStatus
-
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(10.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        SectionHeader("EDITPRO SEAMLESS BRIDGE")
-
-        // Connection status card
+private fun AeAccordionDrawer(title: String, defaultOpen: Boolean, content: @Composable () -> Unit) {
+    var open by remember { mutableStateOf(defaultOpen) }
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().height(AeTheme.Hairline).background(AeTheme.BorderSubtle))
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(6.dp))
-                .background(AeTheme.BgPanelDeep)
-                .border(0.75.dp, if (editPro.supportsDirectImport) AeTheme.ValidGreen.copy(0.6f) else AeTheme.Warning.copy(0.5f), RoundedCornerShape(6.dp))
-                .padding(8.dp)
+                .height(30.dp)
+                .background(if (open) AeTheme.BgPanelElevated else AeTheme.BgPanel)
+                .clickable { open = !open }
+                .padding(horizontal = 12.dp)
         ) {
-            Box(Modifier.size(8.dp).clip(RoundedCornerShape(4.dp)).background(if (editPro.supportsDirectImport) AeTheme.ValidGreen else AeTheme.Warning))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    when {
-                        editPro.supportsDirectImport -> "Connected to ${editPro.installedPackage}"
-                        editPro.installedPackage != null -> "${editPro.installedPackage} found (Share/Import fallback)"
-                        else -> "EditPro not detected (Share / Save JSON ready)"
-                    },
-                    color = AeTheme.TextPrimary,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    if (valid) "Schema valid: ${state.validation.format}" else "${state.validation.errors.size} validation issue(s)",
-                    color = if (valid) AeTheme.ValidGreen else AeTheme.Danger,
-                    fontSize = 9.sp
-                )
-            }
+            Text(title, color = if (open) AeTheme.TextPrimary else AeTheme.TextSecondary, fontSize = 10.5.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+            AeGlyph(AeGlyphKind.MENU, AeTheme.TextDim, 10.dp)
         }
-
-        // Primary Send CTA
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(34.dp)
-                .clip(RoundedCornerShape(AeTheme.RadiusPill))
-                .background(if (valid) AeTheme.Blue else AeTheme.BgControl)
-                .clickable(enabled = valid) { vm.sendToEditPro() }
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                AeGlyph(AeGlyphKind.SEND, Color.White, 12.dp)
-                Text("Send to EditPro", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
-            }
-        }
-
-        // Fallback & Agent Helpers
-        Row(horizontalArrangement = Arrangement.spacedBy(5.dp), modifier = Modifier.fillMaxWidth()) {
-            AeActionMini("Send as Preset", AeTheme.RamGreen, Modifier.weight(1f)) { vm.sendToEditPro(ExportTarget.EDITPRO_PRESET) }
-            AeActionMini("Save .json", AeTheme.BlueTimecode, Modifier.weight(1f), onExportSaveJson)
-            AeActionMini("Copy JSON", AeTheme.Violet, Modifier.weight(1f)) { vm.copyExportJson() }
-        }
-
-        // Validation errors if any
-        if (!valid) {
+        if (open) {
             Column(
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(5.dp)).background(Color(0x33EF4444)).padding(8.dp),
-                verticalArrangement = Arrangement.spacedBy(3.dp)
+                modifier = Modifier.fillMaxWidth().background(AeTheme.BgPanel).padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                state.validation.errors.forEach { err ->
-                    Text("• $err", color = Color(0xFFFCA5A5), fontSize = 9.5.sp)
-                }
+                content()
             }
-        }
-
-        // Live JSON Preview
-        SectionHeader("GENERATED EDITPRO JSON")
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(5.dp))
-                .background(Color(0xFF0E0E14))
-                .border(AeTheme.Hairline, AeTheme.Border, RoundedCornerShape(5.dp))
-                .padding(8.dp)
-        ) {
-            Text(
-                state.exportJson,
-                color = Color(0xFF93C5FD),
-                fontSize = 8.8.sp,
-                fontFamily = FontFamily.Monospace,
-                lineHeight = 12.sp
-            )
-        }
-
-        // Clear notice for user + AI agents
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(6.dp))
-                .background(AeTheme.VioletSoft.copy(alpha = 0.25f))
-                .border(0.75.dp, AeTheme.Violet.copy(alpha = 0.4f), RoundedCornerShape(6.dp))
-                .padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Text("CUSTOM FX · YOU OR ANY AI AGENT", color = AeTheme.VioletBright, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.5.sp)
-            Text(
-                "Ask any AI agent to generate a MotionPro or EditPro JSON following AGENTS.md, then tap Import JSON to edit it visually in the Timeline & Graph Editor and send it to EditPro.",
-                color = AeTheme.TextSecondary,
-                fontSize = 9.2.sp,
-                lineHeight = 13.sp
-            )
-            AeActionMini("+ Import Custom JSON", AeTheme.VioletBright, Modifier.fillMaxWidth(), onImportJson)
         }
     }
 }
 
 @Composable
-private fun SectionHeader(title: String) {
-    Text(
-        title,
-        color = AeTheme.TextMuted,
-        fontSize = 9.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 0.7.sp
-    )
+private fun HotValueCell(label: String, value: String, modifier: Modifier = Modifier, onScrub: (Float) -> Unit) {
+    Column(
+        modifier = modifier
+            .pointerInput(label) {
+                detectHorizontalDragGestures { change, drag -> change.consume(); onScrub(drag) }
+            }
+    ) {
+        Text(label, color = AeTheme.TextDim, fontSize = 8.5.sp)
+        Text(value, style = AeTheme.HotText, fontSize = 11.sp)
+    }
 }
 
 @Composable
-private fun AeSliderRow(
-    label: String,
-    value: Double,
-    min: Double,
-    max: Double,
-    unit: String,
-    onChange: (Double) -> Unit
-) {
+private fun AnchorAlignGrid(onAlign: (Int, Int) -> Unit) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(AeTheme.BgInput)
+            .border(AeTheme.Hairline, AeTheme.BorderStrong, RoundedCornerShape(4.dp))
+            .padding(6.dp)
+    ) {
+        for (row in 0..2) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (col in 0..2) {
+                    val isCenter = row == 1 && col == 1
+                    Box(
+                        modifier = Modifier
+                            .size(9.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(if (isCenter) AeTheme.Blue else AeTheme.BorderStrong)
+                            .clickable { onAlign(col, row) }
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NeutralButton(label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .clip(RoundedCornerShape(4.dp))
+            .background(AeTheme.CardGrey)
+            .border(0.75.dp, AeTheme.SilverOutlineSubtle, RoundedCornerShape(4.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp, horizontal = 6.dp)
+    ) {
+        Text(label, color = AeTheme.TextPrimary, fontSize = 9.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    }
+}
+
+@Composable
+private fun AeSliderRow(label: String, value: Double, min: Double, max: Double, unit: String, onChange: (Double) -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, color = AeTheme.TextSecondary, fontSize = 10.sp, modifier = Modifier.weight(1f))
+            Text(label, color = AeTheme.TextSecondary, fontSize = 9.5.sp, modifier = Modifier.weight(1f))
             Text("%.2f%s".format(value, unit), style = AeTheme.HotText)
         }
         Slider(
@@ -655,11 +616,11 @@ private fun AeSliderRow(
             onValueChange = { onChange(it.toDouble()) },
             valueRange = min.toFloat()..max.toFloat(),
             colors = SliderDefaults.colors(
-                thumbColor = AeTheme.BlueBright,
-                activeTrackColor = AeTheme.Violet,
+                thumbColor = AeTheme.SilverIcon,
+                activeTrackColor = AeTheme.Blue,
                 inactiveTrackColor = AeTheme.BgControl
             ),
-            modifier = Modifier.height(20.dp)
+            modifier = Modifier.height(18.dp)
         )
     }
 }

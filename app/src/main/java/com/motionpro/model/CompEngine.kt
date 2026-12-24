@@ -16,7 +16,7 @@ object CompEngine {
 
     /**
      * Exact Newton-Raphson solver for `cubic-bezier(x1, y1, x2, y2)`, matching
-     * EditPro's `TimelineEngine.evalCubicBezier` (with overshoot y outside 0..1 preserved!).
+     * EditPro's `TimelineEngine.evalCubicBezier` (with overshoot y outside 0..1 preserved).
      */
     fun evalCubicBezier(t: Double, x1: Double, y1: Double, x2: Double, y2: Double): Double {
         val u = t.coerceIn(0.0, 1.0)
@@ -37,7 +37,6 @@ object CompEngine {
     fun evalCubicBezier(t: Double, curve: BezierCurve): Double =
         evalCubicBezier(t, curve.x1, curve.y1, curve.x2, curve.y2)
 
-    /** Matches EditPro's `GpuMath.ease` named curves exactly. */
     fun evalNamedEase(rawT: Double, name: String): Double {
         val t = rawT.coerceIn(0.0, 1.0)
         return when (name) {
@@ -61,7 +60,6 @@ object CompEngine {
         }
     }
 
-    /** Evaluates a single keyframe list at [timeSec] using segment cubic-bezier / linear / hold interpolation. */
     fun evalTrack(
         keys: List<PropertyKeyframe>,
         baseValue: Double,
@@ -88,7 +86,6 @@ object CompEngine {
         return left.value + (right.value - left.value) * eased
     }
 
-    /** Evaluates [prop] across the composition's primary animated layer (or matching role layer). */
     fun evalProp(comp: Composition, prop: PropId, timeSec: Double): Double {
         val layer = findLayerForProp(comp, prop) ?: return prop.defaultValue
         val base = layer.baseValues[prop] ?: prop.defaultValue
@@ -96,7 +93,11 @@ object CompEngine {
         return evalTrack(keys, base, timeSec, comp.globalCurve)
     }
 
-    /** Computes normalized instantaneous velocity (dv/dt) for the AE Speed Graph view. */
+    fun evalLayerProp(layer: CompLayer, prop: PropId, timeSec: Double): Double {
+        val base = layer.baseValues[prop] ?: prop.defaultValue
+        return evalTrack(layer.properties[prop].orEmpty(), base, timeSec)
+    }
+
     fun sampleVelocity(
         keys: List<PropertyKeyframe>,
         baseValue: Double,
@@ -115,7 +116,41 @@ object CompEngine {
             ?: comp.layers.firstOrNull()
     }
 
-    /** Updates or inserts a keyframe for [prop] at [timeSec], respecting frame snapping. */
+    fun hasKeyframeAt(layer: CompLayer, prop: PropId, timeSec: Double, fps: Int): Boolean {
+        val tol = 0.55 / fps.coerceIn(1, 120)
+        return layer.properties[prop].orEmpty().any { abs(it.timeSec - timeSec) <= tol }
+    }
+
+    /** Exact AE diamond toggle: adds keyframe at playhead if absent, removes it if already present. */
+    fun toggleKeyframeAt(comp: Composition, layerId: String, prop: PropId, timeSec: Double): Composition {
+        val snapped = snapToFrame(timeSec.coerceIn(0.0, comp.durationSec), comp.fps)
+        val tol = 0.55 / comp.fps.coerceIn(1, 120)
+        return comp.copy(
+            layers = comp.layers.map { layer ->
+                if (layer.id != layerId) return@map layer
+                val keys = layer.properties[prop].orEmpty()
+                val existingIdx = keys.indexOfFirst { abs(it.timeSec - snapped) <= tol }
+                val updated = if (existingIdx >= 0) {
+                    keys.toMutableList().apply { removeAt(existingIdx) }
+                } else {
+                    val curVal = evalLayerProp(layer, prop, snapped)
+                    (keys + PropertyKeyframe(
+                        timeSec = snapped,
+                        value = curVal,
+                        interp = KeyframeInterp.BEZIER,
+                        outEase = comp.globalCurve
+                    )).sortedBy { it.timeSec }
+                }
+                if (updated.isEmpty()) {
+                    val curVal = evalLayerProp(layer, prop, snapped)
+                    layer.copy(properties = layer.properties - prop, baseValues = layer.baseValues + (prop to curVal))
+                } else {
+                    layer.copy(properties = layer.properties + (prop to updated))
+                }
+            }
+        )
+    }
+
     fun setPropertyValue(
         comp: Composition,
         layerId: String,
@@ -126,7 +161,7 @@ object CompEngine {
     ): Composition {
         val clamped = value.coerceIn(prop.min, prop.max)
         val snapped = snapToFrame(timeSec.coerceIn(0.0, comp.durationSec), comp.fps)
-        val tol = 0.5 / comp.fps.coerceIn(1, 120)
+        val tol = 0.55 / comp.fps.coerceIn(1, 120)
         return comp.copy(
             layers = comp.layers.map { layer ->
                 if (layer.id != layerId) return@map layer
@@ -156,7 +191,6 @@ object CompEngine {
         )
     }
 
-    /** AE stopwatch toggle: enables keyframing with current value or clears keys back to static base. */
     fun toggleStopwatch(comp: Composition, layerId: String, prop: PropId, timeSec: Double): Composition {
         val snapped = snapToFrame(timeSec.coerceIn(0.0, comp.durationSec), comp.fps)
         return comp.copy(
@@ -186,7 +220,6 @@ object CompEngine {
         )
     }
 
-    /** Moves a single keyframe horizontally on the AE timeline, clamped inside comp duration. */
     fun moveKeyframe(
         comp: Composition,
         layerId: String,
@@ -219,7 +252,40 @@ object CompEngine {
         )
     }
 
-    /** Applies an easing curve (`F9` Easy Ease, Ease In, Ease Out, Linear, etc.) to a layer/property or whole comp. */
+    fun setKeyframeInterp(
+        comp: Composition,
+        layerId: String,
+        prop: PropId,
+        keyId: String,
+        interp: KeyframeInterp
+    ): Composition {
+        return comp.copy(
+            layers = comp.layers.map { layer ->
+                if (layer.id != layerId) return@map layer
+                val keys = layer.properties[prop].orEmpty().map { k ->
+                    if (k.id == keyId) k.copy(interp = interp) else k
+                }
+                layer.copy(properties = layer.properties + (prop to keys))
+            }
+        )
+    }
+
+    /** Reverses all keyframe times for [prop] symmetrically across the comp duration. */
+    fun reverseKeyframes(comp: Composition, layerId: String, prop: PropId): Composition {
+        return comp.copy(
+            layers = comp.layers.map { layer ->
+                if (layer.id != layerId) return@map layer
+                val keys = layer.properties[prop].orEmpty()
+                if (keys.size < 2) return@map layer
+                val minT = keys.first().timeSec
+                val maxT = keys.last().timeSec
+                val reversed = keys.map { it.copy(timeSec = snapToFrame(minT + (maxT - it.timeSec), comp.fps)) }
+                    .sortedBy { it.timeSec }
+                layer.copy(properties = layer.properties + (prop to reversed))
+            }
+        )
+    }
+
     fun applyCurveToProperty(
         comp: Composition,
         layerId: String,
@@ -243,7 +309,6 @@ object CompEngine {
         )
     }
 
-    /** Updates the outgoing bezier curve for a specific keyframe (from Graph Editor handle drag). */
     fun updateKeyframeBezier(
         comp: Composition,
         layerId: String,
@@ -269,7 +334,29 @@ object CompEngine {
         )
     }
 
-    /** Collects sorted unique keyframe timestamps across the entire composition for J/K navigation. */
+    /** Samples normalized (posX%, posY%) motion path points for the AE preview overlay. */
+    fun sampleMotionPath(comp: Composition, samples: Int = 28): List<Pair<Double, Double>> {
+        val hasX = comp.layers.any { it.properties[PropId.POS_X].orEmpty().size >= 2 }
+        val hasY = comp.layers.any { it.properties[PropId.POS_Y].orEmpty().size >= 2 }
+        if (!hasX && !hasY) return emptyList()
+        val n = samples.coerceAtLeast(4)
+        return (0..n).map { i ->
+            val t = (i.toDouble() / n) * comp.durationSec
+            evalProp(comp, PropId.POS_X, t) to evalProp(comp, PropId.POS_Y, t)
+        }
+    }
+
+    /** Returns keyframe knot positions (posX%, posY%) for drawing blue square AE path nodes. */
+    fun motionPathKnots(comp: Composition): List<Pair<Double, Double>> {
+        val times = sortedSetOf<Double>()
+        comp.layers.forEach { layer ->
+            layer.properties[PropId.POS_X].orEmpty().forEach { times += it.timeSec }
+            layer.properties[PropId.POS_Y].orEmpty().forEach { times += it.timeSec }
+        }
+        if (times.size < 2) return emptyList()
+        return times.map { t -> evalProp(comp, PropId.POS_X, t) to evalProp(comp, PropId.POS_Y, t) }
+    }
+
     fun allKeyframeTimes(comp: Composition): List<Double> {
         val times = sortedSetOf<Double>()
         comp.layers.forEach { layer ->
@@ -295,7 +382,6 @@ object CompEngine {
         return (timeSec * safeFps).roundToInt().toDouble() / safeFps
     }
 
-    /** SMPTE non-drop timecode `HH:MM:SS:FF` (After Effects style). */
     fun formatSmpte(seconds: Double, fps: Int = 30): String {
         val safeFps = fps.coerceIn(1, 120)
         val t = max(0.0, if (seconds.isFinite()) seconds else 0.0)
@@ -319,10 +405,9 @@ object CompEngine {
         val s = floor(t % 60.0).toInt()
         val m = floor(t / 60.0).toInt()
         val ff = ((t - floor(t)) * fps.coerceIn(1, 120)).roundToInt() % fps.coerceIn(1, 120)
-        return if (m > 0) "%d:%02d:%02d".format(m, s, ff) else "%02d:%02d".format(s, ff)
+        return if (m > 0) "%d:%02d:%02d".format(m, s, ff) else if (ff == 0) "%02ds".format(s) else "%02d:%02d".format(s, ff)
     }
 
-    /** Converts any display name to a valid EditPro ID (`^[a-z0-9][a-z0-9-]{1,40}$`). */
     fun slugifyId(name: String): String {
         val cleaned = name.lowercase()
             .replace(Regex("[^a-z0-9]+"), "-")
@@ -335,7 +420,6 @@ object CompEngine {
         }
     }
 
-    /** Evaluates animated camera between start/end using composition easing curve. */
     fun evalCamera(comp: Composition, rawProgress: Double): CameraKey {
         val layer = comp.layers.firstOrNull { it.role == LayerRole.CAMERA }
         if (layer != null && (layer.properties.containsKey(PropId.CAM_DISTANCE) ||
@@ -357,7 +441,6 @@ object CompEngine {
         )
     }
 
-    /** Evaluates popular Motion FX shader uniform intensity at comp time. */
     fun evalFxUniform(comp: Composition, prop: PropId, timeSec: Double): Double {
         val layer = comp.layers.firstOrNull { it.properties.containsKey(prop) }
             ?: return comp.params[fxParamKey(prop)] ?: 0.0
@@ -374,7 +457,6 @@ object CompEngine {
         else -> prop.name.lowercase()
     }
 
-    /** Computes minimal non-overlapping value bounds for Graph Editor auto-framing. */
     fun valueRange(keys: List<PropertyKeyframe>, prop: PropId): Pair<Double, Double> {
         if (keys.isEmpty()) return prop.min to prop.max
         val lo = min(keys.minOf { it.value }, prop.defaultValue)
