@@ -244,10 +244,10 @@ object RestoredLibrary {
             Kf(1, PropId.SCALE, 104), Kf(1, PropId.POS_X, 0), Kf(1, PropId.POS_Y, 0), Kf(1, PropId.ROTATION, 0),
         )),
         preset("hard-zoom-in", "Hard Zoom In", PresetAnchor.FULL, 3, listOf(
-            Kf(0, PropId.SCALE, 100, BezierCurve(0.05, 0.85, 0.2, 1))), Kf(1, PropId.SCALE, 155),
+            Kf(0, PropId.SCALE, 100, BezierCurve(0.05, 0.85, 0.2, 1)), Kf(1, PropId.SCALE, 155),
         )),
         preset("hard-zoom-out", "Hard Zoom Out", PresetAnchor.FULL, 3, listOf(
-            Kf(0, PropId.SCALE, 160, BezierCurve(0.05, 0.85, 0.2, 1))), Kf(1, PropId.SCALE, 100),
+            Kf(0, PropId.SCALE, 160, BezierCurve(0.05, 0.85, 0.2, 1)), Kf(1, PropId.SCALE, 100),
         )),
         preset("heartbeat-pulse", "Heartbeat Pulse", PresetAnchor.FULL, 1, listOf(
             Kf(0, PropId.SCALE, 100), Kf(0.22, PropId.SCALE, 108), Kf(0.34, PropId.SCALE, 102), Kf(0.46, PropId.SCALE, 113),
