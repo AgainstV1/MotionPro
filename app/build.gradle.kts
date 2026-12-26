@@ -16,26 +16,32 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    // One fixed personal key so every CI build installs straight over the previous APK.
+    // The signing key comes from the CI secrets (KEYSTORE_PATH / KEYSTORE_PASSWORD / KEY_ALIAS /
+    // KEY_PASSWORD). The workflow decodes KEYSTORE_BASE64 into a file and points KEYSTORE_PATH at
+    // it. Without those variables the release build is simply unsigned - a local debug build does
+    // not need them.
+    val keystorePath: String? = System.getenv("KEYSTORE_PATH")?.takeIf { file(it).length() > 0 }
     signingConfigs {
-        create("motionpro") {
-            storeFile = rootProject.file("signing/motionpro-release.p12")
-            storePassword = "motionpro-release-key"
-            keyAlias = "motionpro"
-            keyPassword = "motionpro-release-key"
+        if (keystorePath != null) {
+            create("motionpro") {
+                storeFile = file(keystorePath)
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEY_PASSWORD")
+            }
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("motionpro")
+            signingConfig = signingConfigs.findByName("motionpro")
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
         // Non-debuggable build for real-world smooth 90/120Hz Compose performance.
         create("fast") {
             initWith(getByName("release"))
-            signingConfig = signingConfigs.getByName("motionpro")
+            signingConfig = signingConfigs.findByName("motionpro")
             applicationIdSuffix = ".fast"
             matchingFallbacks += "release"
         }
