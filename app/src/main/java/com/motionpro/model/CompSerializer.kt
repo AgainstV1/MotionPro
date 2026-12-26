@@ -43,6 +43,7 @@ object CompSerializer {
             put("params", JSONObject().apply {
                 comp.params.forEach { (k, v) -> put(k, v) }
             })
+            if (comp.fxJson.isNotEmpty()) put("fx", JSONObject(comp.fxJson))
             put("isCustom", comp.isCustom)
             put("layers", JSONArray().apply {
                 comp.layers.forEach { put(layerToJson(it)) }
@@ -108,6 +109,7 @@ object CompSerializer {
             cameraEnd = r.optJSONObject("cameraEnd")?.let(::cameraFromJson) ?: CameraKey(3.0, 90.0, 0.0),
             grade = grade,
             params = params,
+            fxJson = r.optJSONObject("fx")?.toString().orEmpty(),
             layers = layers,
             isCustom = r.optBoolean("isCustom", true)
         )

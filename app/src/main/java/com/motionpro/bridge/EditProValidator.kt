@@ -1,5 +1,6 @@
 package com.motionpro.bridge
 
+import com.motionpro.gpu.FxSpec
 import org.json.JSONObject
 
 data class ValidationResult(
@@ -20,7 +21,7 @@ object EditProValidator {
     private val EFFECT_KINDS = setOf("transition", "look", "animation")
     private val PRIMITIVES = setOf("plane", "cube", "fold", "page", "shards")
     private val EASINGS = setOf("linear", "easeIn", "easeOut", "easeInOut", "spring")
-    private val TRANSITION_2D_KINDS = setOf("dissolve", "dip", "slide", "push", "zoom", "wipe", "shake", "spin")
+    private val TRANSITION_2D_KINDS = setOf("dissolve", "dip", "slide", "push", "zoom", "wipe", "shake", "spin", "fx")
     private val ANCHORS = setOf("full", "head", "tail")
 
     fun validate(json: String): ValidationResult {
@@ -60,6 +61,11 @@ object EditProValidator {
                 val at = o.optDouble("at", Double.NaN)
                 if (at.isNaN() || at < 0.0 || at > 1.0) errors += "keys[$i].at must be between 0 and 1"
                 val numKeys = listOf("scale", "opacity", "rotation", "x", "y", "brightness", "contrast", "saturation", "temperature", "vignette")
+                val curve = o.optJSONArray("curve")
+                if (o.has("curve") && (curve == null || curve.length() != 4 ||
+                        (0 until 4).any { !curve.optDouble(it, Double.NaN).isFinite() })) {
+                    errors += "keys[$i].curve must be four numbers"
+                }
                 for (k in numKeys) {
                     if (o.has(k)) {
                         val v = o.optDouble(k, Double.NaN)
@@ -156,6 +162,7 @@ object EditProValidator {
                 if (v.isNaN() || v.isInfinite()) errors += "params.$k must be a number"
             }
         }
+        if (kind == "fx") FxSpec.parse(root.optJSONObject("fx"), errors)
         return ValidationResult("editpro-transition", id, errors)
     }
 }

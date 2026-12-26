@@ -31,6 +31,9 @@ class MotionGlRenderer : GLSurfaceView.Renderer {
     @Volatile var customClipB: Bitmap? = null
 
     private var program: MotionShaderProgram? = null
+    private var fx: FxShader? = null
+    private var fxKey: String? = null
+    private var fxSpec = FxSpec()
     private var texA = 0
     private var texB = 0
     private var lastKeyA = 0L
@@ -42,6 +45,7 @@ class MotionGlRenderer : GLSurfaceView.Renderer {
     private var vertexBuffer: FloatBuffer? = null
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
+        fx = null
         program = MotionShaderProgram()
         texA = MotionShaderProgram.createTexture2D()
         texB = MotionShaderProgram.createTexture2D()
@@ -101,7 +105,7 @@ class MotionGlRenderer : GLSurfaceView.Renderer {
         prog.use()
         when (c.target) {
             ExportTarget.EDITPRO_EFFECT_3D -> draw3DTransition(prog, c, aspect, rawP, easedP, baseUniforms, layerTx, layerTy, layerRot, layerScale)
-            ExportTarget.EDITPRO_TRANSITION_2D -> draw2DTransition(prog, c, aspect, easedP, baseUniforms, layerTx, layerTy, layerRot, layerScale)
+            ExportTarget.EDITPRO_TRANSITION_2D -> if (c.transition2D == Transition2DKind.FX) drawFx(c, rawP.toFloat(), baseUniforms) else draw2DTransition(prog, c, aspect, easedP, baseUniforms, layerTx, layerTy, layerRot, layerScale)
             ExportTarget.EDITPRO_PRESET -> drawPlaneClip(prog, aspect, texA, baseUniforms, layerTx, layerTy, layerRot, layerScale)
             ExportTarget.EDITPRO_LOOK -> drawPlaneClip(prog, aspect, texA, baseUniforms, layerTx, layerTy, layerRot, layerScale)
         }
@@ -161,6 +165,7 @@ class MotionGlRenderer : GLSurfaceView.Renderer {
     ) {
         val cp = p.coerceIn(0f, 1f)
         when (c.transition2D) {
+            Transition2DKind.FX -> Unit // drawn by drawFx
             Transition2DKind.DISSOLVE -> {
                 drawPlaneClip(prog, aspect, texA, u.copy(opacity = u.opacity), offX, offY, offRot, offScale)
                 drawPlaneClip(prog, aspect, texB, u.copy(opacity = cp * u.opacity), offX, offY, offRot, offScale)
@@ -200,6 +205,28 @@ class MotionGlRenderer : GLSurfaceView.Renderer {
                 drawPlaneClip(prog, aspect, texB, u.copy(opacity = cp * u.opacity), tx = offX, ty = offY, rotZ = rot - 360f * turns + offRot, scale = (0.75f + cp * 0.25f) * offScale)
             }
         }
+    }
+
+    private fun drawFx(c: Composition, progress: Float, u: GpuMath.RenderUniforms) {
+        if (c.fxJson != fxKey) {
+            fxKey = c.fxJson
+            val json = runCatching { org.json.JSONObject(c.fxJson.ifEmpty { "{}" }) }.getOrNull()
+            fxSpec = FxSpec.parse(json, mutableListOf()) ?: FxSpec()
+        }
+        // Same 85% inset the other preview modes use.
+        val w = (viewportW * 0.85f).toInt()
+        val h = (viewportH * 0.85f).toInt()
+        GLES20.glViewport((viewportW - w) / 2, (viewportH - h) / 2, w, h)
+        fun v(x: Float) = floatArrayOf(x)
+        val shader = fx ?: FxShader().also { fx = it }
+        shader.draw(
+            fxSpec, progress, w.toFloat() / max(1, h), texA, texB,
+            mapOf(
+                "uBrightness" to v(u.brightness), "uContrast" to v(u.contrast), "uSaturation" to v(u.saturation),
+                "uTemperature" to v(u.temperature), "uVignette" to v(u.vignette), "uOpacity" to v(u.opacity)
+            )
+        )
+        GLES20.glViewport(0, 0, viewportW, viewportH)
     }
 
     private fun drawPlaneClip(

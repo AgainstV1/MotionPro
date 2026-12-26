@@ -23,7 +23,7 @@ object TemplateLibrary {
             popOvershoot(),
             goldenFilmLook(),
             cyberTealLook()
-        )
+        ) + RestoredLibrary.ALL
     }
 
     fun byId(id: String): Composition = STARTERS.firstOrNull { it.id == id } ?: cubeSpin90()

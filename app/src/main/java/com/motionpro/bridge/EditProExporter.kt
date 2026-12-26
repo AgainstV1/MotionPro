@@ -1,5 +1,6 @@
 package com.motionpro.bridge
 
+import com.motionpro.model.BezierCurve
 import com.motionpro.model.CameraKey
 import com.motionpro.model.CompEngine
 import com.motionpro.model.CompLayer
@@ -44,7 +45,7 @@ object EditProExporter {
      * Densely samples custom cubic-bezier curves so AE-style elastic/expo/overshoot velocity
      * curves play back faithfully inside EditPro immediately!
      */
-    fun toPresetJson(comp: Composition, sampleSteps: Int = 11): String {
+    fun toPresetJson(comp: Composition, sampleSteps: Int = 24): String {
         val safeId = CompEngine.slugifyId(comp.id)
         val safeLabel = comp.name.trim().ifBlank { "Custom Preset" }.take(40)
         val dur = comp.durationSec.coerceIn(0.1, 10.0)
@@ -58,7 +59,9 @@ object EditProExporter {
         for (i in 0 until steps) {
             val at = i.toDouble() / (steps - 1)
             val t = at * dur
-            val obj = JSONObject().put("at", r3(at))
+            // Samples already contain the easing, so EditPro must join them linearly.
+            val linear = JSONArray().put(0.333).put(0.333).put(0.667).put(0.667)
+            val obj = JSONObject().put("at", r3(at)).put("curve", linear)
             for (p in animatedProps) {
                 val keyName = p.exportKey ?: continue
                 obj.put(keyName, r2(CompEngine.evalProp(comp, p, t)))
@@ -133,6 +136,7 @@ object EditProExporter {
             put("label", safeLabel)
             put("durationSec", r2(dur))
             put("kind", comp.transition2D.id)
+            if (comp.transition2D == Transition2DKind.FX) put("fx", JSONObject(comp.fxJson.ifEmpty { "{}" }))
             if (params.isNotEmpty()) {
                 put("params", JSONObject().apply { params.forEach { (k, v) -> put(k, r3(v)) } })
             }
@@ -215,7 +219,9 @@ object EditProExporter {
                                 timeSec = at,
                                 value = o.getDouble(k),
                                 interp = KeyframeInterp.BEZIER,
-                                outEase = EasePresets.EASY_EASE.curve
+                                outEase = o.optJSONArray("curve")
+                                    ?.let { BezierCurve(it.getDouble(0), it.getDouble(1), it.getDouble(2), it.getDouble(3)) }
+                                    ?: EasePresets.EASY_EASE.curve
                             )
                         }
                     }
@@ -363,6 +369,7 @@ object EditProExporter {
                         target = ExportTarget.EDITPRO_TRANSITION_2D,
                         effectKind = EffectKind.TRANSITION,
                         transition2D = trKind,
+                        fxJson = root.optJSONObject("fx")?.toString().orEmpty(),
                         durationSec = dur,
                         workAreaEndSec = dur,
                         params = params,

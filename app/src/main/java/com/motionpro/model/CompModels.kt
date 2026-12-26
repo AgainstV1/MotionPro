@@ -35,7 +35,8 @@ enum class Transition2DKind(val id: String, val label: String) {
     ZOOM("zoom", "Zoom"),
     WIPE("wipe", "Wipe"),
     SHAKE("shake", "Shake"),
-    SPIN("spin", "Spin")
+    SPIN("spin", "Spin"),
+    FX("fx", "FX")
 }
 
 /** Where a Keyframe Preset anchors on an EditPro clip. */
@@ -183,6 +184,8 @@ data class Composition(
     val cameraEnd: CameraKey = CameraKey(3.0, 90.0, 0.0),
     val grade: GradeValues = GradeValues(),
     val params: Map<String, Double> = emptyMap(),
+    /** Raw `fx` recipe for [Transition2DKind.FX]. */
+    val fxJson: String = "",
     val layers: List<CompLayer> = emptyList(),
     val isCustom: Boolean = false
 )
